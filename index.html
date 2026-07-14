@@ -1,0 +1,1626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#161616" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icon-192.png" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Night Shift Routine</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #161616;
+    color: #f0ece4;
+    margin: 0;
+  }
+  .page {
+    min-height: 100vh;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 20px 16px 84px;
+  }
+  .headerTopRow { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+  .eyebrow { font-size: 11px; letter-spacing: 0.12em; color: #e8a23a; font-weight: 600; margin-bottom: 4px; }
+  h1 { font-size: 26px; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+  .profileLabel { font-size: 11px; color: #777; margin-top: 3px; }
+  .progressRing { position: relative; width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; }
+  .progressText { position: absolute; font-size: 12px; font-weight: 700; color: #e8a23a; }
+  .manageBtn {
+    background: #222; border: 1px solid #333; color: #e8a23a; border-radius: 8px;
+    padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; margin-top: 8px;
+  }
+  .dayTabs { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; }
+  .dayTab {
+    flex: 1 0 auto; background: #222; border: 1px solid #333; color: #999; border-radius: 8px;
+    padding: 8px 0; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+  .dayTab.active { background: #e8a23a; color: #161616; border: 1px solid #e8a23a; }
+  .resetRow { text-align: right; margin-bottom: 12px; font-size: 12px; color: #a59b8a; }
+  .resetLink, .editToggleBtn {
+    background: none; border: none; color: #777; font-size: 12px;
+    text-decoration: underline; cursor: pointer; font-family: inherit; padding: 4px;
+  }
+  .editToggleBtn { color: #e8a23a; }
+  .addItemBtn {
+    width: 100%; background: #222; border: 1px dashed #444; color: #ccc; border-radius: 10px;
+    padding: 12px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; margin-bottom: 8px;
+  }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .itemWrap { background: #1e1e1e; border-radius: 12px; overflow: hidden; border: 1px solid #2a2a2a; }
+  .item { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; cursor: pointer; }
+  .item.checked { opacity: 0.5; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; }
+  .itemBody { flex: 1; min-width: 0; }
+  .itemTime { font-size: 11px; color: #888; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+  .itemTitle { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+  .itemTitle.done { text-decoration: line-through; }
+  .itemDetail { font-size: 12.5px; color: #a59b8a; margin-top: 3px; line-height: 1.4; }
+  .checkbox { flex-shrink: 0; margin-top: 2px; }
+  .itemActions { display: flex; gap: 4px; margin-left: 4px; flex-shrink: 0; }
+  .iconBtn {
+    background: #222; border: 1px solid #333; color: #ccc; border-radius: 7px; width: 28px; height: 28px;
+    font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .iconBtn.danger { color: #c25a5a; border-color: #3a2020; }
+  .expandBtn {
+    background: none; border: none; border-top: 1px solid #2a2a2a; color: #e8a23a; font-size: 12px;
+    padding: 8px 14px; width: 100%; text-align: left; cursor: pointer; font-family: inherit;
+  }
+  .exerciseDetail { padding: 10px 14px 14px; border-top: 1px solid #2a2a2a; background: #191919; }
+  .subBlockLabel { font-size: 12px; font-weight: 700; color: #e8a23a; margin-bottom: 4px; }
+  .exerciseLine { font-size: 13px; color: #cfc7b8; padding: 4px 0; line-height: 1.45; }
+  .emptyNote { color: #777; font-size: 13px; padding: 20px 4px; text-align: center; line-height: 1.5; }
+
+  /* Bottom nav */
+  .bottomNav {
+    position: fixed; bottom: 0; left: 0; right: 0; max-width: 480px; margin: 0 auto;
+    background: #1e1e1e; border-top: 1px solid #2a2a2a; display: flex; z-index: 40;
+  }
+  .navBtn {
+    flex: 1; background: none; border: none; color: #888; padding: 10px 0 8px; font-size: 11px;
+    font-weight: 600; cursor: pointer; font-family: inherit; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .navBtn.active { color: #e8a23a; }
+  .navDot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0; }
+  .navBtn.active .navDot { opacity: 1; }
+  .liveDot { width: 6px; height: 6px; border-radius: 50%; background: #e8a23a; margin-top: 3px; animation: pulseDot 1.1s ease-in-out infinite; }
+  @keyframes pulseDot { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
+
+  /* Timer */
+  .sectionLabel { font-size: 12px; font-weight: 700; color: #e8a23a; letter-spacing: .06em; text-transform: uppercase; margin: 18px 0 8px; }
+  .timerDayCard { background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer; }
+  .timerDayCardTitle { font-size: 14px; font-weight: 700; }
+  .timerDayCardMeta { font-size: 12px; color: #a59b8a; margin-top: 3px; }
+  .customBtn {
+    width: 100%; background: #222; border: 1px dashed #444; color: #ccc; border-radius: 10px;
+    padding: 12px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; margin-bottom: 8px;
+  }
+  .previewList { margin-bottom: 16px; }
+  .previewItem { background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; }
+  .previewName { font-size: 13.5px; font-weight: 600; }
+  .previewMeta { font-size: 12px; color: #a59b8a; margin-top: 2px; }
+  .startBtn {
+    width: 100%; background: #e8a23a; color: #161616; border: none; border-radius: 10px;
+    padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit; margin-top: 4px;
+  }
+  .backLink { background: none; border: none; color: #888; font-size: 12px; margin-bottom: 12px; cursor: pointer; font-family: inherit; text-decoration: underline; }
+  .timerRunView { text-align: center; padding-top: 6px; }
+  .timerPhaseLabel { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; }
+  .timerPhaseLabel.work { color: #a32c3f; }
+  .timerPhaseLabel.rest { color: #2c7fc2; }
+  .timerPhaseLabel.prep { color: #e8a23a; }
+  .timerExerciseName { font-size: 19px; font-weight: 700; margin: 8px 0 2px; }
+  .timerSetInfo { font-size: 13px; color: #a59b8a; margin-bottom: 10px; }
+  .timerBigNumber { font-size: 76px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0; transition: color .15s; }
+  .timerBigNumber.endingSoon { color: #e8a23a; }
+  .timerRepsLabel { font-size: 13px; color: #a59b8a; margin-bottom: 6px; }
+  .timerNextUp { font-size: 13px; color: #cfc7b8; margin: 4px 0 10px; }
+  .timerControls { display: flex; gap: 10px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+  .timerBtn { background: #e8a23a; color: #161616; border: none; border-radius: 10px; padding: 14px 20px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .timerBtn.secondary { background: #222; color: #f0ece4; border: 1px solid #333; }
+  .repTapBtn {
+    background: #222; border: 1px solid #444; color: #e8a23a; border-radius: 50%; width: 74px; height: 74px;
+    font-size: 22px; font-weight: 800; margin: 10px auto; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-direction: column;
+  }
+  .repTapBtn span { font-size: 9px; font-weight: 600; color: #888; }
+  .timerQueueList { margin-top: 26px; text-align: left; }
+  .timerQueueItem { font-size: 12px; color: #666; padding: 4px 0; }
+  .timerQueueItem.current { color: #e8a23a; font-weight: 700; }
+  .doneScreen { text-align: center; padding-top: 60px; }
+  .doneScreen .big { font-size: 40px; margin-bottom: 10px; }
+
+  /* Macros */
+  .macroSummary { display: flex; gap: 8px; margin-bottom: 16px; }
+  .macroCard { flex: 1; background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 10px; padding: 10px 4px; text-align: center; }
+  .macroCardVal { font-size: 17px; font-weight: 800; color: #e8a23a; }
+  .macroCardLabel { font-size: 9.5px; color: #888; margin-top: 2px; text-transform: uppercase; letter-spacing: .04em; }
+  .addFoodBtn { width: 100%; background: #e8a23a; color: #161616; border: none; border-radius: 10px; padding: 13px; font-size: 14px; font-weight: 700; margin-bottom: 14px; cursor: pointer; font-family: inherit; }
+  .foodItem { background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .foodItemName { font-size: 14px; font-weight: 600; }
+  .foodItemMacros { font-size: 11.5px; color: #a59b8a; margin-top: 2px; }
+  .foodDelBtn { background: none; border: none; color: #a32c3f; font-size: 18px; cursor: pointer; padding: 4px 8px; }
+  .exportRow { display: flex; gap: 8px; margin-top: 20px; }
+  .smallBtn { flex: 1; background: none; border: 1px solid #444; color: #999; border-radius: 8px; padding: 9px 8px; font-size: 12px; cursor: pointer; font-family: inherit; text-align: center; }
+
+  /* Sheet / modal */
+  .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; z-index: 50; }
+  .sheetInner { background: #1e1e1e; width: 100%; max-width: 480px; margin: 0 auto; border-radius: 16px 16px 0 0; padding: 18px 16px 26px; max-height: 88vh; overflow-y: auto; }
+  .sheetTitle { font-size: 16px; font-weight: 700; margin-bottom: 14px; }
+  .sheetClose { float: right; background: none; border: none; color: #888; font-size: 20px; cursor: pointer; }
+  .sheetOption { width: 100%; background: #222; border: 1px solid #333; color: #f0ece4; border-radius: 10px; padding: 15px; font-size: 14px; font-weight: 600; margin-bottom: 8px; cursor: pointer; text-align: left; font-family: inherit; }
+  .formField { margin-bottom: 10px; }
+  .formLabel { font-size: 12px; color: #a59b8a; margin-bottom: 4px; display: block; }
+  .formInput { width: 100%; background: #161616; border: 1px solid #333; color: #f0ece4; border-radius: 8px; padding: 10px; font-size: 14px; font-family: inherit; }
+  select.formInput { appearance: none; -webkit-appearance: none; }
+  .formRow { display: flex; gap: 8px; }
+  .formRow .formField { flex: 1; }
+  .formNote { font-size: 12px; color: #e8a23a; margin-bottom: 12px; line-height: 1.4; }
+  .formSaveBtn { width: 100%; background: #e8a23a; color: #161616; border: none; border-radius: 10px; padding: 13px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; margin-top: 6px; }
+  .searchResults { max-height: 45vh; overflow-y: auto; margin-top: 10px; }
+  .searchResultItem { padding: 10px 4px; border-bottom: 1px solid #2a2a2a; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .searchResultName { font-size: 13.5px; font-weight: 600; }
+  .searchResultMeta { font-size: 11.5px; color: #a59b8a; margin-top: 2px; }
+  .searchResultBtns { display: flex; gap: 6px; flex-shrink: 0; }
+  .tinyBtn { background: #222; border: 1px solid #333; color: #ccc; border-radius: 7px; padding: 6px 9px; font-size: 11px; cursor: pointer; font-family: inherit; }
+  .foundCard { background: #191919; border: 1px solid #2a2a2a; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+  .foundName { font-size: 15px; font-weight: 700; }
+  .foundBrand { font-size: 12px; color: #888; margin-bottom: 8px; }
+  .foundMacroGrid { display: flex; gap: 8px; margin-top: 6px; }
+  .foundMacroGrid div { flex: 1; text-align: center; background: #161616; border-radius: 8px; padding: 6px 2px; }
+  .foundMacroGrid .v { font-size: 14px; font-weight: 700; color: #e8a23a; }
+  .foundMacroGrid .l { font-size: 9px; color: #888; text-transform: uppercase; }
+  .liveTotal { text-align: center; font-size: 13px; color: #a59b8a; margin: 10px 0; }
+  .liveTotal b { color: #e8a23a; font-size: 15px; }
+  .profileRow { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px; border-bottom: 1px solid #2a2a2a; cursor: pointer; }
+  .profileRowName { font-size: 14px; font-weight: 600; }
+  .profileRowActive { color: #e8a23a; font-size: 11px; }
+  .dividerLine { border-top: 1px solid #2a2a2a; margin: 14px 0; }
+  .dangerBtn { width: 100%; background: none; border: 1px solid #5a2a2a; color: #c25a5a; border-radius: 10px; padding: 12px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .aiPromptBox { width: 100%; background: #161616; border: 1px solid #333; color: #a59b8a; border-radius: 8px; padding: 10px; font-size: 11.5px; font-family: monospace; line-height: 1.5; min-height: 160px; }
+  .pasteBox { width: 100%; background: #161616; border: 1px solid #333; color: #f0ece4; border-radius: 8px; padding: 10px; font-size: 12px; font-family: monospace; min-height: 100px; }
+  .copyBtn { background: #222; border: 1px solid #333; color: #e8a23a; border-radius: 8px; padding: 8px 12px; font-size: 12px; cursor: pointer; font-family: inherit; margin: 8px 0; }
+
+  /* Scanner */
+  .scanOverlay { position: fixed; inset: 0; background: #000; z-index: 60; display: flex; flex-direction: column; }
+  .scanVideo { flex: 1; width: 100%; object-fit: cover; background: #000; }
+  .scanClose { position: absolute; top: 16px; right: 16px; background: rgba(0,0,0,.65); color: #fff; border: none; border-radius: 50%; width: 38px; height: 38px; font-size: 18px; z-index: 61; cursor: pointer; }
+  .scanFrame { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 78%; height: 100px; border: 2px solid #e8a23a; border-radius: 12px; z-index: 61; }
+  .scanHint { position: absolute; bottom: 30px; left: 0; right: 0; text-align: center; color: #fff; font-size: 13px; z-index: 61; padding: 0 24px; }
+  .scanFallback { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+  .scanFallback p { color: #ccc; font-size: 14px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+// =========================================================================
+// v8 — clock-accurate timer, get-ready countdowns, voice + beep cues,
+// wake lock, evidence-based training split (recovery days!), German hang
+// progression, retrieval-practice study slots, misc bug fixes.
+// =========================================================================
+
+const PREP_SEC = 5; // Get-ready countdown before each exercise. Change to 2 or 3 if you want it snappier.
+const BUILTIN_VERSION = 2; // Bump this whenever the built-in routine changes — auto-refreshes "Ken's Original".
+
+const TESCO_MEALS = {
+  mealDeal: { pick: "Chicken Caesar wrap / Tuna mayo / Chicken tikka wrap + water", price: "~£3.90" },
+  readyMeal: { pick: "Chicken Tikka Masala & Rice / Chilli Con Carne & Rice / Spaghetti Bolognese", price: "~£2.50" },
+  snack: { pick: "Boiled eggs or banana", price: "~£0.50" },
+  huel: { pick: "2 scoops with water", price: "~£1.50" },
+  cookedMeal: { pick: "6-8 chicken wings (air fryer) + 1 cup cooked rice (rice cooker) + full portion Mediterranean veg", price: "~£3-4" },
+  cookInstructions: {
+    wings: "Pat dry, season salt/pepper/paprika/garlic powder, air fry 400°F/200°C for 20-25 min, flip halfway. Check internal temp hits 165°F.",
+    rice: "Rice cooker standard ratio (~1 cup rice : 1.5-2 cups water), ready in 15-20 min.",
+    veg: "Air fry alongside wings (last 10-12 min) or microwave per pack instructions.",
+  },
+};
+
+// ---- Training blocks -----------------------------------------------------
+// Every exercise line states: sets × reps/hold, tempo, rest between sets,
+// when to stop the set, and what unlocks the next progression.
+// Reps are continuous — no rest between reps beyond the tempo holds.
+
+const BLOCK_DEFS = {
+  A: {
+    group: "Block A — Pull (pole)",
+    lines: [
+      "1. Dead hang — 3 × 20–40s hold · rest 60s between sets · grip tight, shoulders engaged (not fully collapsed) · progress: add ~5s per week",
+      "2. Scapula pulls — 3 × 8–12 reps (1s pull, 1s hold, 2s lower, arms stay straight) · rest 60s · progress: once 3×12 is clean, put the effort into harder negatives",
+      "3. Negative pull-ups — 3 × 4–6 reps (jump/step to top, 1s hold, 5s lower) · rest 90s · end the set when you can no longer control a full 5s descent · progress: at a controlled 3×6, test one full pull-up, then mix 1–3 pull-up attempts + negatives to finish",
+      "4. German hang — 3 × 15–25s · rest 60s · ease in and out SLOWLY, keep shoulders active, stop at any sharp elbow/shoulder pain · progress: at a comfortable 3×30s, add tuck back-lever raises (knees tucked, pull hips up toward the pole, 3–5 slow reps)",
+    ],
+    timerSets: [
+      { name: "Dead hang", reps: "Hold 20–40s", workSec: 30, restSec: 60, sets: 3 },
+      { name: "Scapula pulls", reps: "8–12 reps @ 1-1-2 tempo", workSec: 45, restSec: 60, sets: 3 },
+      { name: "Negative pull-ups", reps: "4–6 reps · 5s lowers", workSec: 40, restSec: 90, sets: 3 },
+      { name: "German hang", reps: "Hold 15–25s · ease in slowly", workSec: 20, restSec: 60, sets: 3 },
+    ],
+  },
+  C: {
+    group: "Block C — Core (pole)",
+    lines: [
+      "1. Hanging knee raises — 3 × 8–12 reps (2s up, 1s hold, 2s down, zero swinging) · rest 60s between sets · progress: at 3×12, start straightening the legs",
+      "2. Hanging oblique knee raises — 2 × 6–10 each side (same 2-1-2 tempo) · rest 60s",
+      "3. Hanging tuck hold — 2 × 15–30s (knees up, core braced, keep breathing) · rest 60s · progress: add ~5s per week",
+    ],
+    timerSets: [
+      { name: "Hanging knee raises", reps: "8–12 reps @ 2-1-2 tempo", workSec: 50, restSec: 60, sets: 3 },
+      { name: "Oblique knee raises", reps: "6–10 each side @ 2-1-2 tempo", workSec: 80, restSec: 60, sets: 2 },
+      { name: "Hanging tuck hold", reps: "Hold 15–30s", workSec: 20, restSec: 60, sets: 2 },
+    ],
+  },
+  E: {
+    group: "Block E — Push (floor, at work)",
+    lines: [
+      "1. Push-ups — 3 × 6–12 reps (2s down, 1s up, chest close to the floor) · rest 90s between sets · can't get 6 clean? do them hands-elevated on a desk · progress: at 3×12, elevate your FEET instead",
+      "2. Pike push-ups — 3 × 5–10 reps (2s down, 1s up, crown of head toward the floor) · rest 90s · progress: at 3×10, raise your feet on a chair",
+      "3. Diamond push-ups — 2 × 6–12 reps (2s down, 1s up) · rest 90s · too hard? hands just inside shoulder width instead of touching",
+      "Floor/bench dips are deliberately gone — that position grinds the front of the shoulder; diamonds + pikes hit the same muscles more safely.",
+    ],
+    timerSets: [
+      { name: "Push-ups", reps: "6–12 reps @ 2-1 tempo", workSec: 40, restSec: 90, sets: 3 },
+      { name: "Pike push-ups", reps: "5–10 reps @ 2-1 tempo", workSec: 35, restSec: 90, sets: 3 },
+      { name: "Diamond push-ups", reps: "6–12 reps @ 2-1 tempo", workSec: 40, restSec: 90, sets: 2 },
+    ],
+  },
+  F: {
+    group: "Block F — Legs & Core (floor, at work)",
+    lines: [
+      "1. Bodyweight squats — 3 × 12–20 reps (2s down, 1s up, to parallel or below) · rest 75s between sets · progress: at 3×20, switch to split squats (rear foot on a chair), 3 × 8–12 each leg",
+      "2. Alternating lunges — 2 × 8–12 each leg (2s down, drive up) · rest 75s",
+      "3. Plank — 2 × 30–60s · rest 45s · glutes tight, ribs down — the set ends when the hips sag, not when you collapse",
+      "4. Hollow body hold — 2 × 15–30s · rest 45s · low back pressed into the floor; bend the knees to make it easier",
+      "5. Bicycle crunches — 1 × 15 each side, slow and controlled · finisher, no rush",
+    ],
+    timerSets: [
+      { name: "Bodyweight squats", reps: "12–20 reps @ 2-1 tempo", workSec: 50, restSec: 75, sets: 3 },
+      { name: "Alternating lunges", reps: "8–12 each leg", workSec: 60, restSec: 75, sets: 2 },
+      { name: "Plank", reps: "Hold 30–60s", workSec: 40, restSec: 45, sets: 2 },
+      { name: "Hollow body hold", reps: "Hold 15–30s", workSec: 20, restSec: 45, sets: 2 },
+      { name: "Bicycle crunches", reps: "15 each side, steady", workSec: 45, restSec: 30, sets: 1 },
+    ],
+  },
+  B: {
+    group: "Block B — Push (dip bars, home)",
+    lines: [
+      "1. Bar dips — 3 × 4–8 reps (2s down to ~90° elbows, drive up) · rest 90s between sets · fewer than 4? do 3 × 5 dip negatives (4s lowers) instead · progress: at 3×8, slow every rep right down",
+      "2. Push-ups — 3 × 8–12 reps (2s down, 1s up) · rest 90s",
+      "3. Pike push-ups — 3 × 6–10 reps (2s down, 1s up) · rest 90s · progress: feet on a chair",
+    ],
+    timerSets: [
+      { name: "Bar dips", reps: "4–8 reps @ 2-1 tempo", workSec: 30, restSec: 90, sets: 3 },
+      { name: "Push-ups", reps: "8–12 reps @ 2-1 tempo", workSec: 40, restSec: 90, sets: 3 },
+      { name: "Pike push-ups", reps: "6–10 reps @ 2-1 tempo", workSec: 35, restSec: 90, sets: 3 },
+    ],
+  },
+  D: {
+    group: "Block D — Legs & Core (home)",
+    lines: [
+      "1. Bodyweight squats — 3 × 12–20 reps (2s down, 1s up) · rest 75s between sets · progress: at 3×20, split squats with rear foot on a chair",
+      "2. Alternating lunges — 2 × 8–12 each leg (2s down, drive up) · rest 75s",
+      "3. Plank — 2 × 30–60s · rest 45s · set ends when the hips sag",
+      "4. Hollow body hold — 2 × 15–30s · rest 45s · low back glued to the floor",
+      "5. Lying leg raises — 2 × 8–12 reps (2s up, 2s down, low back stays down) · rest 45s",
+    ],
+    timerSets: [
+      { name: "Bodyweight squats", reps: "12–20 reps @ 2-1 tempo", workSec: 50, restSec: 75, sets: 3 },
+      { name: "Alternating lunges", reps: "8–12 each leg", workSec: 60, restSec: 75, sets: 2 },
+      { name: "Plank", reps: "Hold 30–60s", workSec: 40, restSec: 45, sets: 2 },
+      { name: "Hollow body hold", reps: "Hold 15–30s", workSec: 20, restSec: 45, sets: 2 },
+      { name: "Lying leg raises", reps: "8–12 reps @ 2-2 tempo", workSec: 45, restSec: 45, sets: 2 },
+    ],
+  },
+  S: {
+    group: "Skill & mobility — light on purpose",
+    lines: [
+      "1. German hang — 3 × 15–25s · rest 60s · this is practice, not training — stay fresh for improv tonight",
+      "2. Scapula pulls — 2 × 8–10 reps · rest 45s",
+      "3. Dead hang — 1 × as long as form stays clean (stop when grip or shoulders start to fail)",
+    ],
+    timerSets: [
+      { name: "German hang", reps: "Hold 15–25s · ease in slowly", workSec: 20, restSec: 60, sets: 3 },
+      { name: "Scapula pulls", reps: "8–10 reps", workSec: 40, restSec: 45, sets: 2 },
+      { name: "Dead hang", reps: "Hold — max clean form", workSec: 40, restSec: 30, sets: 1 },
+    ],
+  },
+};
+
+const UNIVERSAL_RULES = {
+  group: "How to run every block",
+  lines: [
+    "Effort: end every set 1–2 reps (or ~5 seconds) short of failure — the last rep should be slow but clean.",
+    "Between reps: no rest — reps flow continuously at the listed tempo; the only pauses are the tempo holds.",
+    "Between sets and exercises: just follow the timer — every rest and every get-ready countdown is already built in.",
+    "Weekly progression: beat last week by 1 rep or ~5 seconds somewhere. Hit the top of the range on all sets? Use that exercise's listed progression.",
+  ],
+};
+
+function workoutItem(time, title, keys, detail) {
+  const item = {
+    time, type: "workout", title,
+    exercises: keys.map((k) => ({ group: BLOCK_DEFS[k].group, lines: BLOCK_DEFS[k].lines })).concat([UNIVERSAL_RULES]),
+    timerSets: keys.flatMap((k) => BLOCK_DEFS[k].timerSets),
+  };
+  if (detail) item.detail = detail;
+  return item;
+}
+
+// ---- Weekly split --------------------------------------------------------
+// Thu & Sat: Push + Legs · Fri & Sun: Pull + Core · Mon: dip bars + legs
+// Tue: FULL REST · Wed: 8-min skill block only.
+// Every muscle gets ~48h between hard sessions — that's where growth happens.
+
+const AUDIO_DETAIL = "Pause every ~10 min and say the key points back in your own words — recall sticks, passive replay doesn't.";
+const CHARISMA_DETAIL = "Pick ONE technique and decide exactly where you'll try it at Wednesday's improv/pub.";
+const QS_DETAIL = "Say each answer out loud BEFORE checking. Missed questions go first next session — testing yourself beats rereading.";
+
+function buildWeekdayShift(startClock, w1, w2) {
+  const isLong = startClock === "18:30";
+  const head = isLong
+    ? [
+        { time: "17:00", type: "meal", title: "Huel Black shake + 1 cup water", detail: TESCO_MEALS.huel.pick },
+        { time: "17:30", type: "marker", title: "Leave for work — 1hr commute" },
+        { time: "18:30", type: "marker", title: "Shift starts" },
+        workoutItem("19:00–19:20", w1.title, w1.keys, w1.detail),
+        { time: "19:30", type: "water", title: "Drink 1 cup water" },
+        { time: "20:00–20:30", type: "study", title: "Audio: Life in the UK chapter", detail: AUDIO_DETAIL },
+        { time: "21:30", type: "meal", title: "Tesco Meal Deal #1", detail: TESCO_MEALS.mealDeal.pick + " — " + TESCO_MEALS.mealDeal.price },
+        { time: "22:00", type: "water", title: "Drink 1 cup water" },
+        { time: "23:00–23:30", type: "study", title: "Audio: Charisma Myth / social skills", detail: CHARISMA_DETAIL },
+        { time: "00:30", type: "water", title: "Drink 1 cup water" },
+      ]
+    : [
+        { time: "18:30", type: "meal", title: "Huel Black shake + 1 cup water", detail: TESCO_MEALS.huel.pick },
+        { time: "19:00", type: "marker", title: "Leave for work — 1hr commute" },
+        { time: "20:00", type: "marker", title: "Shift starts" },
+        workoutItem("20:30–20:50", w1.title, w1.keys, w1.detail),
+        { time: "21:00", type: "water", title: "Drink 1 cup water" },
+        { time: "21:30", type: "meal", title: "Tesco Meal Deal #1", detail: TESCO_MEALS.mealDeal.pick + " — " + TESCO_MEALS.mealDeal.price },
+        { time: "22:00–22:30", type: "study", title: "Audio: Life in the UK chapter", detail: AUDIO_DETAIL },
+        { time: "23:00", type: "water", title: "Drink 1 cup water" },
+        { time: "23:30–00:00", type: "study", title: "Audio: Charisma Myth / social skills", detail: CHARISMA_DETAIL },
+        { time: "01:00", type: "water", title: "Drink 1 cup water" },
+      ];
+  const tail = [
+    { time: "01:30", type: "meal", title: "Tesco Ready Meal + banana", detail: TESCO_MEALS.readyMeal.pick + " — " + TESCO_MEALS.readyMeal.price },
+    { time: "02:30–03:00", type: "study", title: "Life in the UK — practice questions (15–20)", detail: QS_DETAIL },
+    workoutItem(w2.time, w2.title, w2.keys, w2.detail),
+    { time: "04:00", type: "water", title: "Drink 1 cup water" },
+    { time: "05:30", type: "meal", title: "Small snack — boiled eggs or banana", detail: TESCO_MEALS.snack.pick },
+    { time: "06:00", type: "marker", title: "Optional: 5-min stretch / walk the floor", detail: "Loosen hips and shoulders — this is not a workout." },
+    { time: "07:00", type: "water", title: "Drink 1 cup water" },
+    { time: "08:00", type: "marker", title: "Shift ends — 1hr commute home" },
+    { time: "09:00", type: "meal", title: "Eat at home before sleep — eggs on toast or leftovers" },
+  ];
+  return head.concat(tail);
+}
+
+const PUSH_W1 = { keys: ["E"], title: "Block E (Push — floor)", detail: "~16 min · every rest + get-ready is in the timer" };
+const PUSH_W2 = { keys: ["F"], title: "Block F (Legs & Core — floor)", detail: "~17 min", time: "03:30–03:50" };
+const PULL_W1 = { keys: ["A"], title: "Block A (Pull — pole)", detail: "~20 min · includes German hang skill work" };
+const PULL_W2 = { keys: ["C"], title: "Block C (Core — pole)", detail: "~12 min", time: "03:30–03:45" };
+
+const BUILTIN_TEMPLATE = {
+  days: {
+    Thursday: buildWeekdayShift("18:30", PUSH_W1, PUSH_W2),
+    Friday: buildWeekdayShift("18:30", PULL_W1, PULL_W2),
+    Saturday: buildWeekdayShift("20:00", PUSH_W1, PUSH_W2),
+    Sunday: buildWeekdayShift("20:00", PULL_W1, PULL_W2),
+    Monday: [
+      { time: "16:00", type: "meal", title: "Wake — Huel Black shake", detail: TESCO_MEALS.huel.pick },
+      { time: "16:00", type: "water", title: "Drink 1 cup water" },
+      workoutItem("16:30–16:50", "Block B (Push — dip bars)", ["B"], "~18 min · then ~10 min easy break before Block D"),
+      workoutItem("17:00–17:20", "Block D (Legs & Core — floor)", ["D"], "~18 min"),
+      { time: "17:20", type: "water", title: "Drink 1 cup water" },
+      { time: "17:25", type: "marker", title: "Shower" },
+      {
+        time: "17:45–18:15", type: "meal", title: "Cook & eat — wings, rice, veg",
+        detail: TESCO_MEALS.cookedMeal.pick + " — " + TESCO_MEALS.cookedMeal.price,
+        cookSteps: [
+          { label: "Wings", text: TESCO_MEALS.cookInstructions.wings },
+          { label: "Rice", text: TESCO_MEALS.cookInstructions.rice },
+          { label: "Mediterranean veg", text: TESCO_MEALS.cookInstructions.veg },
+        ],
+      },
+      { time: "18:30–19:30", type: "study", title: "Focused study (deep hour)", detail: "2 × 25 min with a 5-min break between (stand, move, water — no feeds). Final 3 min: write down everything you remember from the hour." },
+      { time: "19:30", type: "water", title: "Drink 1 cup water" },
+      { time: "19:30–20:30", type: "study", title: "Life in the UK — test-first session", detail: "10 questions on the LAST chapter from memory → read the new chapter → 10 questions on it. Wrong answers open tomorrow's session." },
+      { time: "20:30", type: "water", title: "Drink 1 cup water" },
+      { time: "20:30–22:00", type: "marker", title: "Free time — unstructured" },
+      { time: "22:00–23:00", type: "study", title: "Charisma Myth / social audio", detail: CHARISMA_DETAIL },
+      { time: "23:00", type: "water", title: "Drink 1 cup water" },
+      { time: "23:00", type: "meal", title: "Second small meal — 2 eggs + banana, or leftover wings + rice" },
+      { time: "23:30–01:00", type: "marker", title: "Free time / decompress" },
+      { time: "01:00", type: "water", title: "Drink 1 cup water" },
+      { time: "01:00–03:00", type: "marker", title: "Free time — gaming, novels, whatever you want" },
+      { time: "03:00", type: "water", title: "Drink 1 cup water" },
+      { time: "03:00–05:00", type: "marker", title: "Free time — unstructured" },
+      { time: "05:00", type: "water", title: "Drink 1 cup water" },
+      { time: "05:00–06:30", type: "marker", title: "Free time — unstructured" },
+      { time: "06:30", type: "water", title: "Drink 1 cup water" },
+      { time: "06:30", type: "meal", title: "Small snack before bed — banana or boiled eggs" },
+      { time: "07:00–09:10", type: "marker", title: "Wind down — dim lights, audio content, avoid screens" },
+      { time: "09:10", type: "water", title: "Drink 1 cup water" },
+      { time: "09:40", type: "marker", title: "Sleep" },
+    ],
+    Tuesday: [
+      { time: "16:00", type: "meal", title: "Wake — Huel Black shake", detail: TESCO_MEALS.huel.pick },
+      { time: "16:00", type: "water", title: "Drink 1 cup water" },
+      { time: "16:30", type: "marker", title: "REST DAY — no training", detail: "Muscle is built in the ~48h between sessions, not during them. Optional: 5–10 min easy stretching or a walk. Everything else today stays the same." },
+      { time: "17:30", type: "water", title: "Drink 1 cup water" },
+      { time: "17:30", type: "marker", title: "Shower" },
+      { time: "17:45–18:15", type: "meal", title: "Eat — leftover wings/rice or cook fresh", detail: "Reheat wings in air fryer 350°F for 4-5 min, or cook fresh batch" },
+      { time: "18:30–19:30", type: "study", title: "Focused study (deep hour)", detail: "2 × 25 min with a 5-min break between (stand, move, water — no feeds). Final 3 min: write down everything you remember from the hour." },
+      { time: "19:30", type: "water", title: "Drink 1 cup water" },
+      { time: "19:30–20:30", type: "study", title: "Life in the UK — test-first session", detail: "10 questions on the LAST chapter from memory → read the new chapter → 10 questions on it. Wrong answers open tomorrow's session." },
+      { time: "20:30", type: "water", title: "Drink 1 cup water" },
+      { time: "20:30–22:00", type: "marker", title: "Free time — unstructured" },
+      { time: "22:00–23:00", type: "study", title: "Charisma Myth / social audio", detail: CHARISMA_DETAIL },
+      { time: "23:00", type: "water", title: "Drink 1 cup water" },
+      { time: "23:00", type: "meal", title: "Second small meal — 2 eggs + banana" },
+      { time: "23:30–01:00", type: "marker", title: "Free time / decompress" },
+      { time: "01:00", type: "water", title: "Drink 1 cup water" },
+      { time: "01:00–03:00", type: "marker", title: "Free time — gaming, novels, whatever you want" },
+      { time: "03:00", type: "water", title: "Drink 1 cup water" },
+      { time: "03:00–05:00", type: "marker", title: "Free time — unstructured" },
+      { time: "05:00", type: "water", title: "Drink 1 cup water" },
+      { time: "05:00–06:30", type: "marker", title: "Free time — unstructured" },
+      { time: "06:30", type: "water", title: "Drink 1 cup water" },
+      { time: "06:30", type: "meal", title: "Small snack before bed — banana or boiled eggs" },
+      { time: "07:00–09:10", type: "marker", title: "Wind down — dim lights, audio content, avoid screens" },
+      { time: "09:10", type: "water", title: "Drink 1 cup water" },
+      { time: "09:40", type: "marker", title: "Sleep" },
+    ],
+    Wednesday: [
+      { time: "16:00", type: "meal", title: "Wake — Huel Black shake", detail: TESCO_MEALS.huel.pick },
+      { time: "16:00", type: "water", title: "Drink 1 cup water" },
+      workoutItem("16:15–16:30", "Skill — German hang + scap pulls (light)", ["S"], "~8 min · deliberately easy, stay fresh for improv"),
+      { time: "16:35", type: "water", title: "Drink 1 cup water" },
+      { time: "16:35", type: "marker", title: "Shower" },
+      { time: "16:45–17:15", type: "meal", title: "Eat — eggs on toast or quick meal", detail: "2-3 eggs + toast, or banana + Huel if rushed" },
+      { time: "17:15–17:40", type: "social", title: "Pub prep — news item, one question, recall a class moment" },
+      { time: "17:40", type: "water", title: "Drink 1 cup water (top up before leaving)" },
+      { time: "17:40", type: "marker", title: "Leave for improv class — 1hr commute" },
+      { time: "18:45–20:30", type: "marker", title: "Improv class" },
+      { time: "20:30", type: "social", title: "Pub — deploy prepped material, ask follow-ups" },
+      { time: "20:30", type: "water", title: "Pace yourself — 1 cup water between drinks if drinking alcohol" },
+      { time: "22:30", type: "marker", title: "Leave pub — 1hr commute home" },
+      { time: "23:30", type: "water", title: "Drink 1 cup water (rehydrate after pub)" },
+      { time: "23:30", type: "meal", title: "Proper meal — leftover wings/rice, or eggs + toast", detail: "Don't skip this — you'll have had only a light meal and pub food/drinks by now" },
+      { time: "00:00–01:30", type: "marker", title: "Free time / decompress" },
+      { time: "01:30", type: "water", title: "Drink 1 cup water" },
+      { time: "01:30–03:00", type: "marker", title: "Free time — unstructured" },
+      { time: "02:30", type: "meal", title: "Snack — banana or boiled eggs" },
+      { time: "03:00", type: "water", title: "Drink 1 cup water" },
+      { time: "03:00–05:00", type: "marker", title: "Free time — unstructured" },
+      { time: "05:00", type: "water", title: "Drink 1 cup water" },
+      { time: "05:00–06:30", type: "marker", title: "Free time — unstructured" },
+      { time: "06:30", type: "water", title: "Drink 1 cup water" },
+      { time: "06:30", type: "meal", title: "Small snack before bed — banana or boiled eggs" },
+      { time: "07:00–09:10", type: "marker", title: "Wind down — dim lights, audio content, avoid screens" },
+      { time: "09:10", type: "water", title: "Drink 1 cup water" },
+      { time: "09:40", type: "marker", title: "Sleep" },
+    ],
+  },
+};
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const TYPE_STYLES = {
+  meal: { color: "#c2762c", label: "Food" },
+  water: { color: "#2c7fc2", label: "Water" },
+  workout: { color: "#a32c3f", label: "Workout" },
+  study: { color: "#3f6b35", label: "Study" },
+  social: { color: "#7a4ca0", label: "Social" },
+  marker: { color: "#6b6b6b", label: "Marker" },
+};
+
+const AI_PROMPT_TEMPLATE = `I want you to build me a personal daily routine for a web app. Reply with ONLY a single JSON object (no explanation, no markdown fences) matching exactly this shape:
+
+{
+  "days": {
+    "Monday": [ ...items... ],
+    "Tuesday": [ ...items... ],
+    "Wednesday": [ ...items... ],
+    "Thursday": [ ...items... ],
+    "Friday": [ ...items... ],
+    "Saturday": [ ...items... ],
+    "Sunday": [ ...items... ]
+  }
+}
+
+Only include days I actually have a routine for -- leave the rest as an empty array.
+
+Each item in a day's array looks like:
+{
+  "time": "HH:MM" or "HH:MM-HH:MM" (24-hour, e.g. "07:30" or "18:00-18:30"),
+  "type": one of "meal", "water", "workout", "study", "social", "marker",
+  "title": "short title shown in the list",
+  "detail": "optional longer description shown under the title"
+}
+
+If "type" is "workout" and I want it timeable with a rep/rest countdown, also include:
+  "timerSets": [
+    { "name": "Push-ups", "reps": "8-12 reps @ 2-1 tempo", "workSec": 40, "restSec": 90, "sets": 3 }
+  ]
+workSec is the total working time for one set (reps times seconds per rep, or hold duration). restSec is rest between sets -- use 60-90 for muscle-building work. The app automatically adds a short get-ready countdown before each exercise and drops the rest after the final set, so don't include those.
+
+If I want a "show more" expandable breakdown under an item (e.g. a fuller exercise list, or cooking steps), include:
+  "exercises": [ { "group": "optional sub-heading or null", "lines": ["line one", "line two"] } ]
+or for cooking steps:
+  "cookSteps": [ { "label": "Wings", "text": "..." } ]
+
+Here's my routine, in my own words:
+[DESCRIBE YOUR DAYS HERE -- wake/sleep times, meals, workouts, study, whatever you do]`;
+
+function todayName() { return DAYS[(new Date().getDay() + 6) % 7]; }
+
+function storageKeyFor(day) {
+  const now = new Date();
+  const dayOfWeek = (now.getDay() + 6) % 7;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - dayOfWeek);
+  const stamp = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
+  return `routine:${stamp}:${day}`;
+}
+function dateKey(d) {
+  d = d || new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+// Now also escapes quotes — a name like My "cool" routine used to break HTML attributes.
+function escapeHtml(str) {
+  return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function round1(x) { if (x === null || x === undefined || isNaN(x)) return 0; return Math.round(x * 10) / 10; }
+function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+
+// ---- Audio, voice & haptics ---------------------------------------------
+let audioCtx = null;
+function ensureAudioCtx() {
+  if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (audioCtx && audioCtx.state === "suspended") { audioCtx.resume().catch(() => {}); }
+  return audioCtx;
+}
+
+let soundMode = "voice"; // "voice" (beeps + spoken cues) | "beep" | "off"
+try { soundMode = localStorage.getItem("timerSoundMode") || "voice"; } catch (e) {}
+
+function tone(freq, ms, delaySec, type, vol) {
+  if (soundMode === "off") return;
+  const ctx = audioCtx;
+  if (!ctx) return;
+  try {
+    const t0 = ctx.currentTime + (delaySec || 0);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "triangle";
+    osc.frequency.value = freq;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(vol || 0.3, t0 + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
+    osc.start(t0);
+    osc.stop(t0 + ms / 1000 + 0.05);
+  } catch (e) {}
+}
+function cueGo() { tone(660, 120); tone(990, 200, 0.14); }              // rising = work
+function cueRest() { tone(990, 120); tone(660, 220, 0.14); }            // falling = rest
+function cuePrep() { tone(880, 130); }                                   // single = get ready
+function cueDone() { tone(660, 140); tone(880, 140, 0.16); tone(1175, 320, 0.32); } // fanfare
+function blipCountdown() { tone(1046, 80, 0, "square", 0.22); }          // 3-2-1 ticks
+
+function speak(text) {
+  if (soundMode !== "voice") return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+function cycleSoundMode() {
+  soundMode = soundMode === "voice" ? "beep" : soundMode === "beep" ? "off" : "voice";
+  try { localStorage.setItem("timerSoundMode", soundMode); } catch (e) {}
+  ensureAudioCtx();
+  if (soundMode !== "off") tone(880, 90);
+  render();
+}
+function soundModeLabel() { return soundMode === "voice" ? "🔊 Voice" : soundMode === "beep" ? "🔔 Beeps" : "🔇 Muted"; }
+function vibrate(pattern) { if (navigator.vibrate) { try { navigator.vibrate(pattern); } catch (e) {} } }
+
+// Keep the screen awake mid-workout so the timer and cues never die.
+let wakeLock = null;
+async function requestWakeLock() {
+  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+function releaseWakeLock() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+// Custom dialogs -- native prompt()/confirm()/alert() are unreliable in some
+// mobile/standalone browser contexts, so the app never relies on them.
+function showPrompt(title, defaultValue, onConfirm) { promptModal = { title, value: defaultValue || "", onConfirm }; render(); }
+function showConfirm(title, message, onConfirm, danger) { confirmModal = { title, message, onConfirm, danger: !!danger, alertOnly: false }; render(); }
+function showAlert(title, message) { confirmModal = { title, message, onConfirm: null, danger: false, alertOnly: true }; render(); }
+
+function promptModalHtml() {
+  const p = promptModal;
+  return `<div class="sheet" id="promptBackdrop"><div class="sheetInner">
+    <div class="sheetTitle">${escapeHtml(p.title)}</div>
+    <input class="formInput" id="promptInput" value="${escapeHtml(p.value)}" />
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="smallBtn" id="promptCancel">Cancel</button>
+      <button class="formSaveBtn" style="flex:1;margin-top:0" id="promptOk">OK</button>
+    </div>
+  </div></div>`;
+}
+function confirmModalHtml() {
+  const c = confirmModal;
+  return `<div class="sheet" id="confirmBackdrop"><div class="sheetInner">
+    <div class="sheetTitle">${escapeHtml(c.title)}</div>
+    ${c.message ? `<div style="font-size:13px;color:#ccc;margin-bottom:16px;line-height:1.5">${escapeHtml(c.message)}</div>` : ""}
+    <div style="display:flex;gap:8px">
+      ${c.alertOnly ? "" : `<button class="smallBtn" id="confirmCancel">Cancel</button>`}
+      <button class="${c.danger ? "dangerBtn" : "formSaveBtn"}" style="flex:1;margin-top:0" id="confirmOk">${c.alertOnly ? "OK" : c.danger ? "Delete" : "OK"}</button>
+    </div>
+  </div></div>`;
+}
+function wireGlobalModals() {
+  if (promptModal) {
+    const input = document.getElementById("promptInput");
+    const okBtn = document.getElementById("promptOk");
+    const cancelBtn = document.getElementById("promptCancel");
+    if (input) setTimeout(() => input.focus(), 0);
+    if (okBtn) okBtn.addEventListener("click", () => {
+      const val = document.getElementById("promptInput").value;
+      const cb = promptModal.onConfirm;
+      promptModal = null;
+      if (cb) cb(val);
+      render();
+    });
+    if (cancelBtn) cancelBtn.addEventListener("click", () => { promptModal = null; render(); });
+  }
+  if (confirmModal) {
+    const okBtn = document.getElementById("confirmOk");
+    const cancelBtn = document.getElementById("confirmCancel");
+    if (okBtn) okBtn.addEventListener("click", () => {
+      const cb = confirmModal.onConfirm;
+      confirmModal = null;
+      if (cb) cb();
+      render();
+    });
+    if (cancelBtn) cancelBtn.addEventListener("click", () => { confirmModal = null; render(); });
+  }
+}
+
+// ---------- App state ----------
+let activeTab = "routine";
+
+let selectedDay = todayName();
+let checked = {};
+let expandedBlock = null;
+let editMode = false;
+let itemFormOpen = false;
+let itemFormDraft = { day: null, index: null, time: "", type: "marker", title: "", detail: "" };
+let manageSheetOpen = false;
+let aiPanelOpen = false;
+let aiPasteText = "";
+let promptModal = null;
+let confirmModal = null;
+
+let timerSelectedDay = todayName();
+let timerPreviewItem = null;
+let timerQueue = null;
+let timerIndex = 0;
+let timerRemaining = 0;
+let timerRunning = false;
+let timerFinished = false;
+let timerIntervalId = null;
+let repTapCount = 0;
+let phaseEndsAt = 0;        // wall-clock target — the timer can't drift
+let pausedRemainingMs = 0;
+let showCustomForm = false;
+let customTimers = [];
+let customFormDraft = { name: "", work: "30", rest: "15", sets: "3" };
+
+let macroModal = null;
+let scanning = false;
+let scanStream = null;
+let scanLoopActive = false;
+let scanError = null;
+let scanUnsupported = false;
+let manualForm = { barcode: "", name: "", brand: "", kcal: "", protein: "", carbs: "", fat: "", grams: "100", editingExisting: false, existingKey: null };
+let confirmProduct = null;
+let confirmGrams = "100";
+let searchQuery = "";
+
+// ---------- Routine profile store ----------
+function loadRoutineStore() {
+  let store = null;
+  try {
+    const raw = localStorage.getItem("routineProfiles");
+    if (raw) store = JSON.parse(raw);
+  } catch (e) {}
+  if (!store || typeof store !== "object" || !store.profiles) {
+    store = { profiles: { "Ken's Original": { days: deepClone(BUILTIN_TEMPLATE.days) } }, activeProfile: "Ken's Original", builtinVersion: BUILTIN_VERSION };
+    try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
+    return store;
+  }
+  // Auto-migrate: when the built-in plan changes, refresh "Ken's Original" only.
+  if ((store.builtinVersion || 1) < BUILTIN_VERSION) {
+    store.profiles["Ken's Original"] = { days: deepClone(BUILTIN_TEMPLATE.days) };
+    store.builtinVersion = BUILTIN_VERSION;
+    if (!store.profiles[store.activeProfile]) store.activeProfile = "Ken's Original";
+    try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
+  }
+  return store;
+}
+function saveRoutineStore(store) { try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {} }
+function getActiveProfile() { const store = loadRoutineStore(); return store.profiles[store.activeProfile] || { days: {} }; }
+function getDayItems(day) { const p = getActiveProfile(); return (p.days && p.days[day]) || []; }
+
+function switchProfile(name) {
+  const store = loadRoutineStore();
+  if (store.profiles[name]) { store.activeProfile = name; saveRoutineStore(store); expandedBlock = null; }
+}
+function createBlankProfile(name) {
+  const store = loadRoutineStore();
+  const blankDays = {}; DAYS.forEach((d) => (blankDays[d] = []));
+  store.profiles[name] = { days: blankDays };
+  store.activeProfile = name;
+  saveRoutineStore(store);
+  expandedBlock = null; editMode = true;
+}
+function saveAsNewProfile(name) {
+  const store = loadRoutineStore();
+  const current = store.profiles[store.activeProfile] || { days: {} };
+  store.profiles[name] = deepClone(current);
+  store.activeProfile = name;
+  saveRoutineStore(store);
+}
+function restoreOriginal() {
+  const store = loadRoutineStore();
+  store.profiles["Ken's Original"] = { days: deepClone(BUILTIN_TEMPLATE.days) };
+  store.activeProfile = "Ken's Original";
+  store.builtinVersion = BUILTIN_VERSION;
+  saveRoutineStore(store);
+}
+function deleteActiveProfile() {
+  const store = loadRoutineStore();
+  delete store.profiles[store.activeProfile];
+  const remaining = Object.keys(store.profiles);
+  if (remaining.length === 0) {
+    const blankDays = {}; DAYS.forEach((d) => (blankDays[d] = []));
+    store.profiles["My Routine"] = { days: blankDays };
+    store.activeProfile = "My Routine";
+  } else {
+    store.activeProfile = remaining[0];
+  }
+  saveRoutineStore(store);
+}
+function importAiRoutine() {
+  let parsed;
+  try { parsed = JSON.parse(aiPasteText); } catch (e) { showAlert("Couldn't import", "That doesn't look like valid JSON -- check you copied the AI's full reply, including the outer { and }."); return; }
+  if (!parsed || typeof parsed.days !== "object") { showAlert("Couldn't import", 'Missing a "days" object -- check the format matches the prompt.'); return; }
+  showPrompt("Name this routine:", "AI Routine", (name) => {
+    if (!name || !name.trim()) return;
+    const store = loadRoutineStore();
+    const cleanDays = {}; DAYS.forEach((d) => { cleanDays[d] = Array.isArray(parsed.days[d]) ? parsed.days[d] : []; });
+    store.profiles[name.trim()] = { days: cleanDays };
+    store.activeProfile = name.trim();
+    saveRoutineStore(store);
+    aiPasteText = ""; aiPanelOpen = false; manageSheetOpen = false; expandedBlock = null;
+  });
+}
+
+// ---------- Routine checked-state persistence ----------
+function loadChecked() {
+  const key = storageKeyFor(selectedDay);
+  try { const raw = localStorage.getItem(key); checked = raw ? JSON.parse(raw) : {}; } catch (e) { checked = {}; }
+}
+function persist() { const key = storageKeyFor(selectedDay); try { localStorage.setItem(key, JSON.stringify(checked)); } catch (e) {} }
+function toggle(idx) { checked[idx] = !checked[idx]; persist(); render(); }
+function resetDay() { checked = {}; persist(); render(); }
+function selectDay(day) { selectedDay = day; expandedBlock = null; loadChecked(); render(); }
+function toggleExpand(blockKey) { expandedBlock = expandedBlock === blockKey ? null : blockKey; render(); }
+
+function checkSvg(isChecked) {
+  if (isChecked) {
+    return `<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#e8a23a" /><path d="M6 10l2.5 2.5L14 7" stroke="#161616" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
+  }
+  return `<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" stroke="#444" stroke-width="1.5" fill="none" /></svg>`;
+}
+
+// ---------- Routine tab ----------
+function openAddItemForm() { itemFormDraft = { day: selectedDay, index: null, time: "", type: "marker", title: "", detail: "" }; itemFormOpen = true; render(); }
+function openEditItemForm(idx) {
+  const items = getDayItems(selectedDay);
+  const it = items[idx];
+  itemFormDraft = { day: selectedDay, index: idx, time: it.time, type: it.type, title: it.title, detail: it.detail || "" };
+  itemFormOpen = true; render();
+}
+function closeItemForm() { itemFormOpen = false; render(); }
+function saveItemForm() {
+  const time = document.getElementById("if_time").value.trim();
+  const type = document.getElementById("if_type").value;
+  const title = document.getElementById("if_title").value.trim();
+  const detail = document.getElementById("if_detail").value.trim();
+  if (!title) return;
+  const store = loadRoutineStore();
+  const prof = store.profiles[store.activeProfile];
+  if (!prof.days[itemFormDraft.day]) prof.days[itemFormDraft.day] = [];
+  const newItem = { time, type, title };
+  if (detail) newItem.detail = detail;
+  if (itemFormDraft.index === null) {
+    prof.days[itemFormDraft.day].push(newItem);
+  } else {
+    const existing = prof.days[itemFormDraft.day][itemFormDraft.index];
+    if (existing.exercises) newItem.exercises = existing.exercises;
+    if (existing.timerSets) newItem.timerSets = existing.timerSets;
+    if (existing.cookSteps) newItem.cookSteps = existing.cookSteps;
+    prof.days[itemFormDraft.day][itemFormDraft.index] = newItem;
+  }
+  saveRoutineStore(store);
+  itemFormOpen = false;
+  render();
+}
+function deleteItemDirect(idx) {
+  const store = loadRoutineStore();
+  const prof = store.profiles[store.activeProfile];
+  prof.days[selectedDay].splice(idx, 1);
+  saveRoutineStore(store);
+  render();
+}
+function deleteItemConfirm(idx) {
+  showConfirm("Delete this item?", "This can't be undone.", () => deleteItemDirect(idx), true);
+}
+
+function routineHTML() {
+  const store = loadRoutineStore();
+  const activeName = store.activeProfile;
+  const schedule = getDayItems(selectedDay);
+  const doneCount = schedule.filter((_, i) => checked[i]).length;
+  const pct = schedule.length ? Math.round((doneCount / schedule.length) * 100) : 0;
+  const circumference = 2 * Math.PI * 24;
+  const offset = circumference * (1 - pct / 100);
+
+  const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === selectedDay ? "active" : ""}" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
+
+  const itemsHtml = schedule.length
+    ? schedule.map((item, idx) => {
+        const style = TYPE_STYLES[item.type] || TYPE_STYLES.marker;
+        const isChecked = !!checked[idx];
+        const hasExercises = item.exercises && item.exercises.length;
+        const hasCook = item.cookSteps && item.cookSteps.length;
+        const blockKey = `${selectedDay}-${idx}`;
+        const isExpanded = expandedBlock === blockKey;
+
+        let expandBtnHtml = "";
+        if (hasExercises) expandBtnHtml = `<button class="expandBtn" data-toggle="${blockKey}">${isExpanded ? "Hide exercises ▲" : "Show exercises ▼"}</button>`;
+        else if (hasCook) expandBtnHtml = `<button class="expandBtn" data-toggle="${blockKey}">${isExpanded ? "Hide cooking steps ▲" : "Show cooking steps ▼"}</button>`;
+
+        let expandDetailHtml = "";
+        if (isExpanded && hasCook) {
+          expandDetailHtml = `<div class="exerciseDetail">${item.cookSteps.map((c) => `<div style="margin-bottom:10px"><div class="subBlockLabel">${escapeHtml(c.label)}</div><div class="exerciseLine">${escapeHtml(c.text)}</div></div>`).join("")}</div>`;
+        } else if (isExpanded && hasExercises) {
+          expandDetailHtml = `<div class="exerciseDetail">${item.exercises
+            .map((g) => `${g.group ? `<div class="subBlockLabel" style="margin-top:8px">${escapeHtml(g.group)}</div>` : ""}${g.lines.map((l) => `<div class="exerciseLine">${escapeHtml(l)}</div>`).join("")}`)
+            .join("")}</div>`;
+        }
+
+        return `<div class="itemWrap">
+          <div class="item ${isChecked ? "checked" : ""}" data-toggle-check="${idx}">
+            <div class="dot" style="background:${style.color}"></div>
+            <div class="itemBody">
+              <div class="itemTime">${escapeHtml(item.time)}</div>
+              <div class="itemTitle ${isChecked ? "done" : ""}">${escapeHtml(item.title)}</div>
+              ${item.detail ? `<div class="itemDetail">${escapeHtml(item.detail)}</div>` : ""}
+            </div>
+            <div class="checkbox">${checkSvg(isChecked)}</div>
+            ${editMode ? `<div class="itemActions"><button class="iconBtn" data-edit-item="${idx}">✎</button><button class="iconBtn danger" data-delete-item="${idx}">🗑</button></div>` : ""}
+          </div>
+          ${expandBtnHtml}
+          ${expandDetailHtml}
+        </div>`;
+      }).join("")
+    : `<div class="emptyNote">No items yet for ${selectedDay}.<br/>${editMode ? "Tap + Add item below, or use Manage Routines to import one." : "Tap edit to add items, or use Manage Routines to import one."}</div>`;
+
+  return `
+    <div class="headerTopRow">
+      <div>
+        <div class="eyebrow">NIGHT SHIFT ROUTINE</div>
+        <h1>${selectedDay}</h1>
+        <div class="profileLabel">${escapeHtml(activeName)}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end">
+        <div class="progressRing">
+          <svg width="56" height="56" viewBox="0 0 56 56">
+            <circle cx="28" cy="28" r="24" stroke="#2a2a2a" stroke-width="5" fill="none" />
+            <circle cx="28" cy="28" r="24" stroke="#e8a23a" stroke-width="5" fill="none" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}" stroke-linecap="round" transform="rotate(-90 28 28)" style="transition: stroke-dashoffset 0.3s ease" />
+          </svg>
+          <span class="progressText">${pct}%</span>
+        </div>
+        <button class="manageBtn" id="manageBtn">⚙ Routines</button>
+      </div>
+    </div>
+    <div class="dayTabs">${dayTabsHtml}</div>
+    <div class="resetRow">
+      ${doneCount}/${schedule.length} done today &nbsp;·&nbsp;
+      <button class="resetLink" id="resetBtn">reset day</button> &nbsp;·&nbsp;
+      <button class="editToggleBtn" id="editToggleBtn">${editMode ? "done editing" : "edit"}</button>
+    </div>
+    ${editMode ? `<button class="addItemBtn" id="addItemBtn">+ Add item</button>` : ""}
+    <div class="list">${itemsHtml}</div>
+    ${itemFormOpen ? itemFormSheetHtml() : ""}
+    ${manageSheetOpen ? manageSheetHtml() : ""}
+  `;
+}
+
+function itemFormSheetHtml() {
+  const f = itemFormDraft;
+  const isNew = f.index === null;
+  return `<div class="sheet" id="itemFormBackdrop">
+    <div class="sheetInner">
+      <button class="sheetClose" id="itemFormClose">✕</button>
+      <div class="sheetTitle">${isNew ? "Add item" : "Edit item"}</div>
+      <div class="formField"><label class="formLabel">Time</label><input class="formInput" id="if_time" value="${escapeHtml(f.time)}" placeholder="e.g. 21:30 or 16:15–16:35" /></div>
+      <div class="formField"><label class="formLabel">Type</label>
+        <select class="formInput" id="if_type">${Object.keys(TYPE_STYLES).map((t) => `<option value="${t}" ${f.type === t ? "selected" : ""}>${TYPE_STYLES[t].label}</option>`).join("")}</select>
+      </div>
+      <div class="formField"><label class="formLabel">Title</label><input class="formInput" id="if_title" value="${escapeHtml(f.title)}" /></div>
+      <div class="formField"><label class="formLabel">Detail (optional)</label><input class="formInput" id="if_detail" value="${escapeHtml(f.detail || "")}" /></div>
+      <div class="formNote">Exercise breakdowns and rep timers can be added via Manage Routines → Build with AI.</div>
+      <button class="formSaveBtn" id="if_save">Save</button>
+      ${!isNew ? `<button class="dangerBtn" style="margin-top:8px" id="if_delete">Delete item</button>` : ""}
+    </div>
+  </div>`;
+}
+
+function manageSheetHtml() {
+  const store = loadRoutineStore();
+  const names = Object.keys(store.profiles);
+  return `<div class="sheet" id="manageBackdrop">
+    <div class="sheetInner">
+      <button class="sheetClose" id="manageClose">✕</button>
+      <div class="sheetTitle">Manage routines</div>
+      ${names.map((n) => `<div class="profileRow" data-switch-profile="${escapeHtml(n)}"><span class="profileRowName">${escapeHtml(n)}</span>${n === store.activeProfile ? `<span class="profileRowActive">active</span>` : ""}</div>`).join("")}
+      <div class="dividerLine"></div>
+      <button class="sheetOption" id="newBlankBtn">+ New blank routine</button>
+      <button class="sheetOption" id="saveAsBtn">Save current as new...</button>
+      <button class="sheetOption" id="restoreOriginalBtn">Restore Ken's original</button>
+      <button class="sheetOption" id="deleteProfileBtn">Delete current routine</button>
+      <div class="dividerLine"></div>
+      <button class="sheetOption" id="aiToggleBtn">🤖 Build with AI</button>
+      ${aiPanelOpen ? aiPanelHtml() : ""}
+      <div class="dividerLine"></div>
+      <button class="dangerBtn" id="resetAllBtn">⚠ Reset all app data</button>
+      <div style="font-size:11px;color:#666;margin-top:8px;line-height:1.5">This clears everything saved in this browser -- routines, food log, custom timers. The file itself still ships with the built-in original routine as its default for anyone who opens a fresh copy of it, so clearing your data here doesn't strip it from the file. If you want a copy to hand out with no routine pre-loaded, ask for a "blank starter" version of the file.</div>
+    </div>
+  </div>`;
+}
+
+function aiPanelHtml() {
+  return `
+    <div style="margin:10px 0">
+      <div class="formLabel">Copy this into Claude, ChatGPT, or any AI, fill in your routine, then paste its reply below.</div>
+      <textarea class="aiPromptBox" id="aiPromptBox" readonly>${escapeHtml(AI_PROMPT_TEMPLATE)}</textarea>
+      <button class="copyBtn" id="copyPromptBtn">Copy prompt</button>
+    </div>
+    <div class="formField">
+      <label class="formLabel">Paste the AI's JSON reply here</label>
+      <textarea class="pasteBox" id="aiPasteBox">${escapeHtml(aiPasteText)}</textarea>
+    </div>
+    <button class="formSaveBtn" id="importAiBtn">Import as new routine</button>
+  `;
+}
+
+function wireRoutineEvents() {
+  document.querySelectorAll(".dayTab").forEach((btn) => btn.addEventListener("click", () => selectDay(btn.dataset.day)));
+  document.querySelectorAll("[data-toggle-check]").forEach((el) => el.addEventListener("click", () => toggle(Number(el.dataset.toggleCheck))));
+  document.querySelectorAll("[data-toggle]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); toggleExpand(btn.dataset.toggle); }));
+  const resetBtn = document.getElementById("resetBtn"); if (resetBtn) resetBtn.addEventListener("click", resetDay);
+  const editToggleBtn = document.getElementById("editToggleBtn"); if (editToggleBtn) editToggleBtn.addEventListener("click", () => { editMode = !editMode; render(); });
+  const addItemBtn = document.getElementById("addItemBtn"); if (addItemBtn) addItemBtn.addEventListener("click", openAddItemForm);
+  document.querySelectorAll("[data-edit-item]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); openEditItemForm(Number(btn.dataset.editItem)); }));
+  document.querySelectorAll("[data-delete-item]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); deleteItemConfirm(Number(btn.dataset.deleteItem)); }));
+  const manageBtn = document.getElementById("manageBtn"); if (manageBtn) manageBtn.addEventListener("click", () => { manageSheetOpen = true; render(); });
+
+  const ifBackdrop = document.getElementById("itemFormBackdrop");
+  const ifClose = document.getElementById("itemFormClose"); if (ifClose) ifClose.addEventListener("click", closeItemForm);
+  if (ifBackdrop) ifBackdrop.addEventListener("click", (e) => { if (e.target === ifBackdrop) closeItemForm(); });
+  const ifSave = document.getElementById("if_save"); if (ifSave) ifSave.addEventListener("click", saveItemForm);
+  const ifDelete = document.getElementById("if_delete"); if (ifDelete) ifDelete.addEventListener("click", () => { const idx = itemFormDraft.index; closeItemForm(); deleteItemConfirm(idx); });
+
+  const mBackdrop = document.getElementById("manageBackdrop");
+  const mClose = document.getElementById("manageClose"); if (mClose) mClose.addEventListener("click", () => { manageSheetOpen = false; aiPanelOpen = false; render(); });
+  if (mBackdrop) mBackdrop.addEventListener("click", (e) => { if (e.target === mBackdrop) { manageSheetOpen = false; aiPanelOpen = false; render(); } });
+  document.querySelectorAll("[data-switch-profile]").forEach((row) => row.addEventListener("click", () => { switchProfile(row.dataset.switchProfile); manageSheetOpen = false; render(); }));
+  const newBlankBtn = document.getElementById("newBlankBtn");
+  if (newBlankBtn) newBlankBtn.addEventListener("click", () => {
+    showPrompt("Name for the new blank routine:", "My Routine", (name) => { if (name && name.trim()) { createBlankProfile(name.trim()); manageSheetOpen = false; } });
+  });
+  const saveAsBtn = document.getElementById("saveAsBtn");
+  if (saveAsBtn) saveAsBtn.addEventListener("click", () => {
+    showPrompt("Save current routine as:", loadRoutineStore().activeProfile + " copy", (name) => { if (name && name.trim()) { saveAsNewProfile(name.trim()); manageSheetOpen = false; } });
+  });
+  const restoreBtn = document.getElementById("restoreOriginalBtn");
+  if (restoreBtn) restoreBtn.addEventListener("click", () => {
+    showConfirm("Restore Ken's original routine?", "This won't affect your other saved routines.", () => { restoreOriginal(); manageSheetOpen = false; });
+  });
+  const deleteProfBtn = document.getElementById("deleteProfileBtn");
+  if (deleteProfBtn) deleteProfBtn.addEventListener("click", () => {
+    showConfirm("Delete the currently active routine?", "This can't be undone.", () => { deleteActiveProfile(); manageSheetOpen = false; }, true);
+  });
+  const aiToggleBtn = document.getElementById("aiToggleBtn"); if (aiToggleBtn) aiToggleBtn.addEventListener("click", () => { aiPanelOpen = !aiPanelOpen; render(); });
+  const copyPromptBtn = document.getElementById("copyPromptBtn");
+  if (copyPromptBtn) copyPromptBtn.addEventListener("click", () => {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(AI_PROMPT_TEMPLATE).then(() => { copyPromptBtn.textContent = "Copied!"; setTimeout(() => { copyPromptBtn.textContent = "Copy prompt"; }, 1500); }).catch(() => { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); });
+    } else { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); }
+  });
+  const aiPasteBoxEl = document.getElementById("aiPasteBox"); if (aiPasteBoxEl) aiPasteBoxEl.addEventListener("input", (e) => { aiPasteText = e.target.value; });
+  const importAiBtn = document.getElementById("importAiBtn"); if (importAiBtn) importAiBtn.addEventListener("click", importAiRoutine);
+  const resetAllBtn = document.getElementById("resetAllBtn");
+  if (resetAllBtn) resetAllBtn.addEventListener("click", () => {
+    showConfirm("Reset ALL app data?", "This clears every routine, your food log, and custom timers saved in this browser. This can't be undone.", () => { try { localStorage.clear(); } catch (e) {} location.reload(); }, true);
+  });
+}
+
+// ---------- Timer tab ----------
+function loadCustomTimers() { try { customTimers = JSON.parse(localStorage.getItem("customTimers") || "[]"); } catch (e) { customTimers = []; } }
+function saveCustomTimers() { try { localStorage.setItem("customTimers", JSON.stringify(customTimers)); } catch (e) {} }
+
+function getTimerableItemsForDay(day) { return getDayItems(day).filter((it) => it.type === "workout" && it.timerSets && it.timerSets.length); }
+
+// Build the phase queue: get-ready before every exercise, rest between sets,
+// rest + get-ready between exercises, NO pointless rest after the final set.
+function buildQueueFromTimerSets(sets) {
+  const queue = [];
+  sets.forEach((ex, exIdx) => {
+    queue.push({ exerciseName: ex.name, reps: ex.reps, setIdx: 1, totalSets: ex.sets, phase: "prep", durationSec: PREP_SEC });
+    for (let s = 1; s <= ex.sets; s++) {
+      queue.push({ exerciseName: ex.name, reps: ex.reps, setIdx: s, totalSets: ex.sets, phase: "work", durationSec: ex.workSec });
+      const veryLast = s === ex.sets && exIdx === sets.length - 1;
+      if (!veryLast) queue.push({ exerciseName: ex.name, reps: ex.reps, setIdx: s, totalSets: ex.sets, phase: "rest", durationSec: ex.restSec });
+    }
+  });
+  return queue;
+}
+function buildCustomQueue(ct) {
+  const label = ct.work + "s on / " + ct.rest + "s off";
+  const queue = [{ exerciseName: ct.name, reps: label, setIdx: 1, totalSets: ct.sets, phase: "prep", durationSec: PREP_SEC }];
+  for (let s = 1; s <= ct.sets; s++) {
+    queue.push({ exerciseName: ct.name, reps: label, setIdx: s, totalSets: ct.sets, phase: "work", durationSec: ct.work });
+    if (s < ct.sets) queue.push({ exerciseName: ct.name, reps: "", setIdx: s, totalSets: ct.sets, phase: "rest", durationSec: ct.rest });
+  }
+  return queue;
+}
+function estimateMinutes(it) {
+  const q = buildQueueFromTimerSets(it.timerSets);
+  return Math.max(1, Math.round(q.reduce((s, p) => s + p.durationSec, 0) / 60));
+}
+function timeBucket(t) {
+  const h = parseInt(t, 10);
+  if (isNaN(h)) return "Other";
+  if (h >= 5 && h < 12) return "Morning";
+  if (h >= 12 && h < 17) return "Afternoon";
+  if (h >= 17 && h < 21) return "Evening";
+  return "Night / small hours";
+}
+
+function selectTimerDay(day) { timerSelectedDay = day; timerPreviewItem = null; render(); }
+function selectTimerItem(item) { timerPreviewItem = item; render(); }
+function backFromPreview() { timerPreviewItem = null; render(); }
+
+function playPhaseCue(p) {
+  if (p.phase === "work") { cueGo(); vibrate([150, 80, 150]); speak("Go"); }
+  else if (p.phase === "rest") { cueRest(); vibrate([250]); speak("Rest"); }
+  else { cuePrep(); vibrate([80]); speak("Next: " + p.exerciseName); }
+}
+
+function startTimerQueue(queue) {
+  ensureAudioCtx();
+  timerQueue = queue; timerIndex = 0; timerFinished = false; timerRunning = true; repTapCount = 0;
+  timerRemaining = queue[0].durationSec;
+  phaseEndsAt = Date.now() + timerRemaining * 1000;
+  clearInterval(timerIntervalId);
+  timerIntervalId = setInterval(tickTimer, 250);
+  requestWakeLock();
+  playPhaseCue(queue[0]);
+  render();
+}
+function startPreviewTimer() { if (timerPreviewItem) startTimerQueue(buildQueueFromTimerSets(timerPreviewItem.timerSets)); }
+function startCustomTimer(ct) { startTimerQueue(buildCustomQueue(ct)); }
+
+// Wall-clock based tick: immune to interval throttling, catches up after
+// background suspension, and only touches the DOM it needs to (a full
+// re-render every second used to wipe anything you were typing on other tabs).
+function tickTimer() {
+  if (!timerRunning || !timerQueue) return;
+  const now = Date.now();
+  let rem = Math.ceil((phaseEndsAt - now) / 1000);
+  if (rem === timerRemaining) return;
+  if (rem > 0) {
+    timerRemaining = rem;
+    if (rem <= 3 && timerQueue[timerIndex].durationSec > 4) { blipCountdown(); vibrate(40); }
+    updateTimerNumber();
+    return;
+  }
+  // One or more phases elapsed — advance and catch up.
+  let i = timerIndex, ends = phaseEndsAt;
+  while (true) {
+    if (i >= timerQueue.length - 1) { finishWorkout(); return; }
+    i++;
+    ends += timerQueue[i].durationSec * 1000;
+    rem = Math.ceil((ends - now) / 1000);
+    if (rem > 0) break;
+  }
+  timerIndex = i; phaseEndsAt = ends; timerRemaining = rem; repTapCount = 0;
+  playPhaseCue(timerQueue[i]);
+  if (activeTab === "timer") render();
+}
+function updateTimerNumber() {
+  if (activeTab !== "timer") return;
+  const el = document.getElementById("timerBigNumber");
+  if (el) {
+    el.textContent = fmtTime(timerRemaining);
+    el.classList.toggle("endingSoon", timerRemaining <= 3);
+  }
+}
+function finishWorkout() {
+  clearInterval(timerIntervalId);
+  timerRunning = false; timerFinished = true;
+  releaseWakeLock();
+  cueDone(); vibrate([200, 100, 200, 100, 200]); speak("Workout complete. Nice work.");
+  if (activeTab === "timer") render();
+}
+function pauseResumeTimer() {
+  if (!timerQueue) return;
+  if (timerRunning) {
+    pausedRemainingMs = Math.max(0, phaseEndsAt - Date.now());
+    timerRunning = false;
+  } else {
+    ensureAudioCtx();
+    phaseEndsAt = Date.now() + pausedRemainingMs;
+    timerRunning = true;
+    requestWakeLock();
+  }
+  render();
+}
+function skipPhase() {
+  if (!timerQueue) return;
+  if (timerIndex >= timerQueue.length - 1) { finishWorkout(); return; }
+  timerIndex += 1; repTapCount = 0;
+  timerRemaining = timerQueue[timerIndex].durationSec;
+  phaseEndsAt = Date.now() + timerRemaining * 1000;
+  pausedRemainingMs = timerRemaining * 1000;
+  playPhaseCue(timerQueue[timerIndex]);
+  render();
+}
+function stopTimer() {
+  clearInterval(timerIntervalId);
+  releaseWakeLock();
+  try { speechSynthesis.cancel(); } catch (e) {}
+  timerQueue = null; timerRunning = false; timerFinished = false; timerPreviewItem = null;
+  render();
+}
+function finishDone() { timerQueue = null; timerFinished = false; timerPreviewItem = null; render(); }
+function tapRep() {
+  repTapCount += 1;
+  vibrate(30);
+  tone(1318, 50, 0, "square", 0.18);
+  const b = document.getElementById("repTapBtn");
+  if (b && b.firstChild) b.firstChild.textContent = repTapCount;
+}
+function fmtTime(sec) { const m = Math.floor(sec / 60); const s = sec % 60; return `${m}:${String(s).padStart(2, "0")}`; }
+
+function timerHTML() {
+  if (timerFinished) {
+    return `<div class="doneScreen"><div class="big">✅</div><div style="font-size:20px;font-weight:700;margin-bottom:6px">Workout complete</div><div style="font-size:13px;color:#a59b8a;margin-bottom:24px">Nice work. Log any food you need to, then get on with your night.</div><button class="startBtn" id="doneBtn">Done</button></div>`;
+  }
+  if (timerQueue) {
+    const phase = timerQueue[timerIndex];
+    const isWork = phase.phase === "work";
+    const isPrep = phase.phase === "prep";
+    const labelClass = isWork ? "work" : isPrep ? "prep" : "rest";
+    const labelText = isWork ? "WORK" : isPrep ? "GET READY" : "REST";
+    const showRepTap = isWork && /rep/i.test(phase.reps || "");
+    let nextUpHtml = "";
+    if (!isWork) {
+      const nxt = timerQueue[timerIndex + 1];
+      if (nxt) nextUpHtml = `<div class="timerNextUp">Next: ${escapeHtml(nxt.exerciseName)}${nxt.phase === "work" ? ` — set ${nxt.setIdx} of ${nxt.totalSets}` : ""}</div>`;
+    }
+    const upcoming = timerQueue.slice(timerIndex, timerIndex + 6);
+    return `<div class="timerRunView">
+      <div class="timerPhaseLabel ${labelClass}">${labelText}</div>
+      <div class="timerExerciseName">${escapeHtml(phase.exerciseName)}</div>
+      <div class="timerSetInfo">Set ${phase.setIdx} of ${phase.totalSets}</div>
+      <div class="timerBigNumber${timerRemaining <= 3 ? " endingSoon" : ""}" id="timerBigNumber">${fmtTime(timerRemaining)}</div>
+      <div class="timerRepsLabel">${escapeHtml(phase.reps || "")}</div>
+      ${nextUpHtml}
+      ${showRepTap ? `<button class="repTapBtn" id="repTapBtn">${repTapCount}<span>TAP/REP</span></button>` : ""}
+      <div class="timerControls">
+        <button class="timerBtn" id="pauseResumeBtn">${timerRunning ? "Pause" : "Resume"}</button>
+        <button class="timerBtn secondary" id="skipBtn">Skip</button>
+        <button class="timerBtn secondary" id="stopBtn">Stop</button>
+        <button class="timerBtn secondary" id="soundToggleBtn">${soundModeLabel()}</button>
+      </div>
+      <div class="timerQueueList">${upcoming.map((p, i) => `<div class="timerQueueItem ${i === 0 ? "current" : ""}">${p.phase === "work" ? "●" : p.phase === "rest" ? "○" : "▸"} ${escapeHtml(p.exerciseName)} — ${p.phase === "prep" ? "get ready" : `set ${p.setIdx}/${p.totalSets} ${p.phase}`} (${p.durationSec}s)</div>`).join("")}</div>
+    </div>`;
+  }
+  if (timerPreviewItem) {
+    const it = timerPreviewItem;
+    return `<button class="backLink" id="backToDayList">← back</button>
+      <h1 style="font-size:20px;margin-bottom:4px">${escapeHtml(it.title)}</h1>
+      <div style="font-size:12px;color:#888;margin-bottom:14px">${escapeHtml(it.time)}</div>
+      <div class="previewList">${it.timerSets.map((ex) => `<div class="previewItem"><div class="previewName">${escapeHtml(ex.name)}</div><div class="previewMeta">${escapeHtml(ex.reps)} · ${ex.sets} set${ex.sets > 1 ? "s" : ""} · rest ${ex.restSec}s between sets</div></div>`).join("")}
+      <div class="previewMeta" style="padding:6px 2px 0">Total ≈ ${estimateMinutes(it)} min. Every rest and ${PREP_SEC}s get-ready is built in — press start and just follow the countdown.</div></div>
+      <button class="startBtn" id="startBtn">Start</button>
+      <button class="smallBtn" style="width:100%;margin-top:10px" id="soundToggleBtn">${soundModeLabel()} — tap to change</button>`;
+  }
+
+  loadCustomTimers();
+  const day = timerSelectedDay;
+  const items = getTimerableItemsForDay(day);
+  const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === day ? "active" : ""}" data-timerday="${d}">${d.slice(0, 3)}</button>`).join("");
+  const buckets = new Set(items.map((it) => timeBucket(it.time)));
+  let lastBucket = null;
+  const cardsHtml = items.map((it, i) => {
+    const b = timeBucket(it.time);
+    let head = "";
+    if (buckets.size > 1 && b !== lastBucket) { head = `<div class="sectionLabel">${b}</div>`; lastBucket = b; }
+    return head + `<div class="timerDayCard" data-timeritem="${i}"><div class="timerDayCardTitle">${escapeHtml(it.title)}</div><div class="timerDayCardMeta">${escapeHtml(it.time)} · ${it.timerSets.length} exercise${it.timerSets.length > 1 ? "s" : ""} · ~${estimateMinutes(it)} min</div></div>`;
+  }).join("");
+  return `
+    <div class="eyebrow">WORKOUT TIMER</div>
+    <h1 style="margin-bottom:14px">By day</h1>
+    <div class="dayTabs">${dayTabsHtml}</div>
+    ${items.length ? cardsHtml
+      : `<div class="emptyNote">No timed workouts set for ${day} — that means it's a rest or skill-only day, and rest is where the muscle actually gets built.<br/>Need something ad hoc? Use a custom timer below.</div>`}
+    <div class="sectionLabel">Custom</div>
+    ${customTimers.map((ct, i) => `<div class="previewItem" style="display:flex;justify-content:space-between;align-items:center"><div><div class="previewName">${escapeHtml(ct.name)}</div><div class="previewMeta">${ct.work}s work · ${ct.rest}s rest · ${ct.sets} sets</div></div><button class="tinyBtn" data-run-custom="${i}">Run</button></div>`).join("")}
+    <button class="customBtn" id="newCustomBtn">+ Create custom timer</button>
+    ${showCustomForm ? `
+      <div class="formField"><label class="formLabel">Name</label><input class="formInput" id="cf_name" value="${escapeHtml(customFormDraft.name)}" placeholder="e.g. Farmer's carries" /></div>
+      <div class="formRow">
+        <div class="formField"><label class="formLabel">Work (sec)</label><input class="formInput" id="cf_work" type="number" value="${escapeHtml(customFormDraft.work)}" /></div>
+        <div class="formField"><label class="formLabel">Rest (sec)</label><input class="formInput" id="cf_rest" type="number" value="${escapeHtml(customFormDraft.rest)}" /></div>
+        <div class="formField"><label class="formLabel">Sets</label><input class="formInput" id="cf_sets" type="number" value="${escapeHtml(customFormDraft.sets)}" /></div>
+      </div>
+      <button class="formSaveBtn" id="saveCustomBtn">Save timer</button>` : ""}
+  `;
+}
+
+function wireTimerEvents() {
+  if (timerFinished) { const b = document.getElementById("doneBtn"); if (b) b.addEventListener("click", finishDone); return; }
+  if (timerQueue) {
+    const pr = document.getElementById("pauseResumeBtn"); if (pr) pr.addEventListener("click", pauseResumeTimer);
+    const sk = document.getElementById("skipBtn"); if (sk) sk.addEventListener("click", skipPhase);
+    const st = document.getElementById("stopBtn"); if (st) st.addEventListener("click", stopTimer);
+    const rt = document.getElementById("repTapBtn"); if (rt) rt.addEventListener("click", tapRep);
+    const snd = document.getElementById("soundToggleBtn"); if (snd) snd.addEventListener("click", cycleSoundMode);
+    return;
+  }
+  if (timerPreviewItem) {
+    const back = document.getElementById("backToDayList"); if (back) back.addEventListener("click", backFromPreview);
+    const start = document.getElementById("startBtn"); if (start) start.addEventListener("click", startPreviewTimer);
+    const snd = document.getElementById("soundToggleBtn"); if (snd) snd.addEventListener("click", cycleSoundMode);
+    return;
+  }
+  document.querySelectorAll("[data-timerday]").forEach((btn) => btn.addEventListener("click", () => selectTimerDay(btn.dataset.timerday)));
+  const items = getTimerableItemsForDay(timerSelectedDay);
+  document.querySelectorAll("[data-timeritem]").forEach((card) => card.addEventListener("click", () => selectTimerItem(items[Number(card.dataset.timeritem)])));
+  document.querySelectorAll("[data-run-custom]").forEach((btn) => btn.addEventListener("click", () => startCustomTimer(customTimers[Number(btn.dataset.runCustom)])));
+  const newBtn = document.getElementById("newCustomBtn"); if (newBtn) newBtn.addEventListener("click", () => { showCustomForm = !showCustomForm; render(); });
+  const saveBtn = document.getElementById("saveCustomBtn");
+  if (saveBtn) saveBtn.addEventListener("click", () => {
+    const name = document.getElementById("cf_name").value.trim() || "Custom exercise";
+    const work = parseInt(document.getElementById("cf_work").value, 10) || 30;
+    const rest = parseInt(document.getElementById("cf_rest").value, 10) || 15;
+    const sets = parseInt(document.getElementById("cf_sets").value, 10) || 1;
+    customTimers.push({ name, work, rest, sets });
+    saveCustomTimers();
+    showCustomForm = false;
+    customFormDraft = { name: "", work: "30", rest: "15", sets: "3" };
+    render();
+  });
+}
+
+// ---------- Macros tab ----------
+function loadFoodDB() { try { return JSON.parse(localStorage.getItem("foodDB") || "{}"); } catch (e) { return {}; } }
+function saveFoodDB(db) { try { localStorage.setItem("foodDB", JSON.stringify(db)); } catch (e) {} }
+function loadFoodLog(dk) { try { return JSON.parse(localStorage.getItem("foodLog:" + dk) || "[]"); } catch (e) { return []; } }
+function saveFoodLog(dk, arr) { try { localStorage.setItem("foodLog:" + dk, JSON.stringify(arr)); } catch (e) {} }
+function slugify(name) { return "manual_" + name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") + "_" + Date.now().toString(36).slice(-4); }
+function computeTotals(entries) { return entries.reduce((acc, e) => ({ kcal: acc.kcal + (e.kcal || 0), protein: acc.protein + (e.protein || 0), carbs: acc.carbs + (e.carbs || 0), fat: acc.fat + (e.fat || 0) }), { kcal: 0, protein: 0, carbs: 0, fat: 0 }); }
+
+function openAddFoodSheet() { macroModal = "options"; render(); }
+function closeModal() { macroModal = null; render(); }
+function openManualEntry(prefill) { manualForm = Object.assign({ barcode: "", name: "", brand: "", kcal: "", protein: "", carbs: "", fat: "", grams: "100", editingExisting: false, existingKey: null }, prefill || {}); macroModal = "manual"; render(); }
+function openSearch() { macroModal = "search"; searchQuery = ""; render(); }
+function openConfirm(product) { confirmProduct = product; confirmGrams = "100"; macroModal = "confirmLog"; render(); }
+function editFoodEntry(key) {
+  const db = loadFoodDB(); const p = db[key]; if (!p) return;
+  openManualEntry({ barcode: p.barcode || "", name: p.name, brand: p.brand || "", kcal: String(p.kcal), protein: String(p.protein ?? ""), carbs: String(p.carbs ?? ""), fat: String(p.fat ?? ""), grams: "100", editingExisting: true, existingKey: key });
+}
+async function fetchOFF(barcode) {
+  try {
+    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=product_name,brands,nutriments`);
+    const data = await res.json();
+    if (data.status !== 1 || !data.product) return null;
+    const n = data.product.nutriments || {};
+    let kcal = n["energy-kcal_100g"];
+    if (kcal == null && n["energy_100g"] != null) kcal = n["energy_100g"] / 4.184;
+    if (kcal == null) return null;
+    return { key: barcode, barcode, name: data.product.product_name || "Unnamed product", brand: data.product.brands || "", kcal: Math.round(kcal), protein: round1(n.proteins_100g), carbs: round1(n.carbohydrates_100g), fat: round1(n.fat_100g), source: "off", updated: Date.now() };
+  } catch (e) { return null; }
+}
+async function lookupBarcode(code) {
+  const db = loadFoodDB();
+  if (db[code]) { openConfirm(db[code]); return; }
+  if (navigator.onLine) { const product = await fetchOFF(code); if (product) { db[code] = product; saveFoodDB(db); openConfirm(product); return; } }
+  openManualEntry({ barcode: code });
+}
+function saveManualForm() {
+  const f = manualForm;
+  const name = (document.getElementById("mf_name")?.value || f.name || "").trim();
+  if (!name) return;
+  const brand = (document.getElementById("mf_brand")?.value || "").trim();
+  const kcal = parseFloat(document.getElementById("mf_kcal").value) || 0;
+  const protein = parseFloat(document.getElementById("mf_protein").value) || 0;
+  const carbs = parseFloat(document.getElementById("mf_carbs").value) || 0;
+  const fat = parseFloat(document.getElementById("mf_fat").value) || 0;
+  const db = loadFoodDB();
+  const key = f.existingKey || f.barcode || slugify(name);
+  const entry = { key, barcode: f.barcode || null, name, brand, kcal, protein, carbs, fat, source: f.barcode ? "off-corrected" : "manual", updated: Date.now() };
+  db[key] = entry; saveFoodDB(db);
+  if (!f.editingExisting) { const grams = parseFloat(document.getElementById("mf_grams").value) || 100; addLogEntry(entry, grams); }
+  macroModal = null; render();
+}
+function addLogEntry(product, grams) {
+  const dk = dateKey(); const log = loadFoodLog(dk); const factor = grams / 100;
+  log.push({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: product.name, grams, kcal: Math.round(product.kcal * factor), protein: round1(product.protein * factor), carbs: round1(product.carbs * factor), fat: round1(product.fat * factor), time: new Date().toISOString() });
+  saveFoodLog(dk, log);
+}
+function confirmLogSubmit() { const grams = parseFloat(document.getElementById("cl_grams").value) || 100; addLogEntry(confirmProduct, grams); macroModal = null; render(); }
+function deleteLogEntry(id) { const dk = dateKey(); let log = loadFoodLog(dk); log = log.filter((e) => e.id !== id); saveFoodLog(dk, log); render(); }
+
+function exportData() {
+  const data = { exportedAt: new Date().toISOString(), foodDB: loadFoodDB(), customTimers, foodLogs: {}, routineProfiles: loadRoutineStore(), routineChecks: {} };
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("foodLog:")) data.foodLogs[k] = JSON.parse(localStorage.getItem(k));
+      if (k && k.startsWith("routine:")) data.routineChecks[k] = JSON.parse(localStorage.getItem(k));
+    }
+  } catch (e) {}
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = `routine-data-${dateKey()}.json`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+}
+function importData(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (data.foodDB) saveFoodDB(Object.assign(loadFoodDB(), data.foodDB));
+      if (data.foodLogs) Object.keys(data.foodLogs).forEach((k) => localStorage.setItem(k, JSON.stringify(data.foodLogs[k])));
+      if (data.routineChecks) Object.keys(data.routineChecks).forEach((k) => localStorage.setItem(k, JSON.stringify(data.routineChecks[k])));
+      if (data.routineProfiles) saveRoutineStore(data.routineProfiles);
+      if (data.customTimers) { customTimers = data.customTimers; saveCustomTimers(); }
+      loadChecked();
+      showAlert("Import complete", "Your data has been loaded.");
+    } catch (e) { showAlert("Couldn't import", "That file doesn't look like a valid export."); }
+  };
+  reader.readAsText(file);
+}
+
+async function startScanner() {
+  scanning = true; scanError = null; scanUnsupported = false;
+  render();
+  if (!window.isSecureContext) { scanError = "not-secure"; render(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    scanError = "This browser doesn't expose camera access at all (no navigator.mediaDevices). If you're inside an app-in-app browser (e.g. opened from within another app), try opening this page directly in Chrome instead.";
+    render(); return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    scanStream = stream;
+    const video = document.getElementById("scanVideo");
+    if (!video) return;
+    video.srcObject = stream;
+    await video.play();
+    if (!("BarcodeDetector" in window)) { scanUnsupported = true; render(); return; }
+    const detector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] });
+    scanLoopActive = true;
+    const loop = async () => {
+      if (!scanLoopActive) return;
+      try {
+        const codes = await detector.detect(video);
+        if (codes && codes.length) { const value = codes[0].rawValue; stopScanner(); lookupBarcode(value); return; }
+      } catch (e) {}
+      requestAnimationFrame(loop);
+    };
+    loop();
+  } catch (e) {
+    if (e && e.name === "NotAllowedError") scanError = "Camera permission was denied. Allow camera access for this site in your browser settings, then try again.";
+    else if (e && e.name === "NotFoundError") scanError = "No camera found on this device.";
+    else scanError = "Camera error: " + (e && e.name ? e.name : "unknown") + (e && e.message ? " -- " + e.message : "") + ". Screenshot this and send it over if it keeps happening.";
+    render();
+  }
+}
+function stopScanner() { scanLoopActive = false; scanning = false; if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; } }
+function closeScanner() { stopScanner(); render(); }
+
+function macrosHTML() {
+  const dk = dateKey();
+  const log = loadFoodLog(dk);
+  const totals = computeTotals(log);
+  const db = loadFoodDB();
+
+  let modalHtml = "";
+  if (macroModal === "options") {
+    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button><div class="sheetTitle">Add food</div><button class="sheetOption" id="opt_scan">📷 Scan barcode</button><button class="sheetOption" id="opt_search">🔎 Search my foods</button><button class="sheetOption" id="opt_manual">✎ Manual entry</button></div></div>`;
+  } else if (macroModal === "manual") {
+    const f = manualForm;
+    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button>
+      <div class="sheetTitle">${f.editingExisting ? "Edit food macros" : "Manual entry"}</div>
+      ${f.barcode && !f.editingExisting ? `<div class="formNote">Barcode ${escapeHtml(f.barcode)} wasn't found online — enter it once and it's remembered for next scan.</div>` : ""}
+      <div class="formField"><label class="formLabel">Name</label><input class="formInput" id="mf_name" value="${escapeHtml(f.name)}" placeholder="e.g. Tesco Chicken Tikka Wrap" /></div>
+      <div class="formField"><label class="formLabel">Brand (optional)</label><input class="formInput" id="mf_brand" value="${escapeHtml(f.brand)}" /></div>
+      <div class="formRow"><div class="formField"><label class="formLabel">Kcal /100g</label><input class="formInput" id="mf_kcal" type="number" value="${escapeHtml(f.kcal)}" /></div><div class="formField"><label class="formLabel">Protein /100g</label><input class="formInput" id="mf_protein" type="number" value="${escapeHtml(f.protein)}" /></div></div>
+      <div class="formRow"><div class="formField"><label class="formLabel">Carbs /100g</label><input class="formInput" id="mf_carbs" type="number" value="${escapeHtml(f.carbs)}" /></div><div class="formField"><label class="formLabel">Fat /100g</label><input class="formInput" id="mf_fat" type="number" value="${escapeHtml(f.fat)}" /></div></div>
+      ${!f.editingExisting ? `<div class="formField"><label class="formLabel">Grams eaten now</label><input class="formInput" id="mf_grams" type="number" value="${escapeHtml(f.grams)}" /></div>` : ""}
+      <button class="formSaveBtn" id="mf_save">${f.editingExisting ? "Save changes" : "Save & log"}</button>
+    </div></div>`;
+  } else if (macroModal === "search") {
+    const q = searchQuery.toLowerCase();
+    const results = Object.values(db).filter((p) => !q || p.name.toLowerCase().includes(q) || (p.brand || "").toLowerCase().includes(q)).slice(0, 40);
+    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button>
+      <div class="sheetTitle">Search my foods</div>
+      <input class="formInput" id="searchInput" placeholder="Search by name or brand" value="${escapeHtml(searchQuery)}" />
+      <div class="searchResults">${results.length ? results.map((p) => `<div class="searchResultItem"><div><div class="searchResultName">${escapeHtml(p.name)}</div><div class="searchResultMeta">${escapeHtml(p.brand || "")} · ${p.kcal} kcal /100g</div></div><div class="searchResultBtns"><button class="tinyBtn" data-select-food="${escapeHtml(p.key)}">Add</button><button class="tinyBtn" data-edit-food="${escapeHtml(p.key)}">Edit</button></div></div>`).join("") : `<div class="emptyNote">No saved foods yet — scan or add one manually first.</div>`}</div>
+    </div></div>`;
+  } else if (macroModal === "confirmLog" && confirmProduct) {
+    const p = confirmProduct;
+    const factor = (parseFloat(confirmGrams) || 0) / 100;
+    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button>
+      <div class="sheetTitle">Log food</div>
+      <div class="foundCard"><div class="foundName">${escapeHtml(p.name)}</div><div class="foundBrand">${escapeHtml(p.brand || "")}${p.source === "off" ? " · Open Food Facts" : p.source === "off-corrected" ? " · corrected by you" : " · manual"}</div>
+        <div class="foundMacroGrid"><div><div class="v">${p.kcal}</div><div class="l">kcal/100g</div></div><div><div class="v">${p.protein}</div><div class="l">protein</div></div><div><div class="v">${p.carbs}</div><div class="l">carbs</div></div><div><div class="v">${p.fat}</div><div class="l">fat</div></div></div>
+      </div>
+      <div class="formField"><label class="formLabel">Grams eaten</label><input class="formInput" id="cl_grams" type="number" value="${escapeHtml(confirmGrams)}" /></div>
+      <div class="liveTotal">This entry: <b>${Math.round(p.kcal * factor)} kcal</b> · P ${round1(p.protein * factor)}g · C ${round1(p.carbs * factor)}g · F ${round1(p.fat * factor)}g</div>
+      <button class="formSaveBtn" id="cl_save">Add to log</button>
+      <button class="smallBtn" style="width:100%;margin-top:8px" id="cl_edit">Edit macros (outdated?)</button>
+    </div></div>`;
+  }
+
+  let scannerHtml = "";
+  if (scanning) {
+    scannerHtml = `<div class="scanOverlay"><button class="scanClose" id="scanCloseBtn">✕</button>
+      ${scanUnsupported ? `<div class="scanFallback"><p>Barcode scanning isn't supported in this browser. Use manual entry instead — it'll be remembered for next time.</p><button class="startBtn" id="scanFallbackManual">Enter manually</button></div>`
+        : scanError === "not-secure" ? `<div class="scanFallback"><p>Camera access needs this page loaded securely (https, or localhost) — opening the file directly (file://) blocks it in Chrome before it can even ask for permission. Host it online (like via Replit, same as before) or open it from that hosted link, then try again.</p><button class="startBtn" id="scanFallbackManual2">Enter manually for now</button></div>`
+        : scanError ? `<div class="scanFallback"><p>${escapeHtml(scanError)}</p><button class="startBtn" id="scanRetryBtn">Try again</button><button class="smallBtn" style="margin-top:10px;width:100%" id="scanFallbackManual2">Enter manually instead</button></div>`
+        : `<video id="scanVideo" class="scanVideo" playsinline muted></video><div class="scanFrame"></div><div class="scanHint">Point at the barcode</div>`}
+    </div>`;
+  }
+
+  return `
+    <div class="eyebrow">MACROS</div>
+    <h1 style="margin-bottom:16px">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</h1>
+    <div class="macroSummary">
+      <div class="macroCard"><div class="macroCardVal">${Math.round(totals.kcal)}</div><div class="macroCardLabel">kcal</div></div>
+      <div class="macroCard"><div class="macroCardVal">${round1(totals.protein)}</div><div class="macroCardLabel">protein</div></div>
+      <div class="macroCard"><div class="macroCardVal">${round1(totals.carbs)}</div><div class="macroCardLabel">carbs</div></div>
+      <div class="macroCard"><div class="macroCardVal">${round1(totals.fat)}</div><div class="macroCardLabel">fat</div></div>
+    </div>
+    <button class="addFoodBtn" id="addFoodBtn">+ Add food</button>
+    ${log.length ? log.slice().reverse().map((e) => `<div class="foodItem"><div><div class="foodItemName">${escapeHtml(e.name)}</div><div class="foodItemMacros">${e.grams}g · ${e.kcal} kcal · P${e.protein} C${e.carbs} F${e.fat}</div></div><button class="foodDelBtn" data-del-log="${e.id}">×</button></div>`).join("") : `<div class="emptyNote">Nothing logged yet today.</div>`}
+    <div class="exportRow">
+      <button class="smallBtn" id="exportBtn">Export data</button>
+      <button class="smallBtn" id="importBtn">Import data</button>
+      <input type="file" id="importFile" accept="application/json" style="display:none" />
+    </div>
+    ${modalHtml}
+    ${scannerHtml}
+  `;
+}
+
+function wireMacrosEvents() {
+  const addBtn = document.getElementById("addFoodBtn"); if (addBtn) addBtn.addEventListener("click", openAddFoodSheet);
+  document.querySelectorAll("[data-del-log]").forEach((b) => b.addEventListener("click", () => deleteLogEntry(b.dataset.delLog)));
+  const exportBtn = document.getElementById("exportBtn"); if (exportBtn) exportBtn.addEventListener("click", exportData);
+  const importBtn = document.getElementById("importBtn"); const importFile = document.getElementById("importFile");
+  if (importBtn && importFile) { importBtn.addEventListener("click", () => importFile.click()); importFile.addEventListener("change", (e) => { if (e.target.files[0]) importData(e.target.files[0]); }); }
+
+  const backdrop = document.getElementById("modalBackdrop");
+  const closeBtn = document.getElementById("sheetCloseBtn"); if (closeBtn) closeBtn.addEventListener("click", closeModal);
+  if (backdrop) backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
+
+  const optScan = document.getElementById("opt_scan"); if (optScan) optScan.addEventListener("click", () => { macroModal = null; startScanner(); });
+  const optSearch = document.getElementById("opt_search"); if (optSearch) optSearch.addEventListener("click", openSearch);
+  const optManual = document.getElementById("opt_manual"); if (optManual) optManual.addEventListener("click", () => openManualEntry(null));
+
+  const mfSave = document.getElementById("mf_save"); if (mfSave) mfSave.addEventListener("click", saveManualForm);
+
+  const searchInput = document.getElementById("searchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", (e) => {
+      const pos = e.target.selectionStart;
+      searchQuery = e.target.value;
+      render();
+      const el = document.getElementById("searchInput");
+      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    });
+  }
+  document.querySelectorAll("[data-select-food]").forEach((b) => b.addEventListener("click", () => { const p = loadFoodDB()[b.dataset.selectFood]; if (p) openConfirm(p); }));
+  document.querySelectorAll("[data-edit-food]").forEach((b) => b.addEventListener("click", () => editFoodEntry(b.dataset.editFood)));
+
+  const clSave = document.getElementById("cl_save"); if (clSave) clSave.addEventListener("click", confirmLogSubmit);
+  const clEdit = document.getElementById("cl_edit");
+  if (clEdit) clEdit.addEventListener("click", () => openManualEntry({ barcode: confirmProduct.barcode || "", name: confirmProduct.name, brand: confirmProduct.brand || "", kcal: String(confirmProduct.kcal), protein: String(confirmProduct.protein), carbs: String(confirmProduct.carbs), fat: String(confirmProduct.fat), editingExisting: true, existingKey: confirmProduct.key }));
+
+  const scanCloseBtn = document.getElementById("scanCloseBtn"); if (scanCloseBtn) scanCloseBtn.addEventListener("click", closeScanner);
+  const fb1 = document.getElementById("scanFallbackManual"); if (fb1) fb1.addEventListener("click", () => { stopScanner(); openManualEntry(null); });
+  const fb2 = document.getElementById("scanFallbackManual2"); if (fb2) fb2.addEventListener("click", () => { stopScanner(); openManualEntry(null); });
+  const retryBtn = document.getElementById("scanRetryBtn"); if (retryBtn) retryBtn.addEventListener("click", startScanner);
+}
+
+// ---------- Shell / nav ----------
+// Switching tabs no longer interrupts a running timer (and no more native
+// confirm(), which was unreliable in standalone mode). The Timer tab shows a
+// pulsing dot while a workout is live in the background.
+function setTab(t) {
+  if (activeTab === "macros" && scanning) stopScanner();
+  activeTab = t;
+  macroModal = null;
+  if (activeTab !== "routine") { itemFormOpen = false; manageSheetOpen = false; aiPanelOpen = false; }
+  render();
+}
+
+function render() {
+  let body = "";
+  if (activeTab === "routine") body = routineHTML();
+  else if (activeTab === "timer") body = timerHTML();
+  else body = macrosHTML();
+
+  const timerLive = timerQueue && activeTab !== "timer" ? `<span class="liveDot"></span>` : "";
+
+  document.getElementById("app").innerHTML = `
+    <div class="page">${body}</div>
+    <div class="bottomNav">
+      <button class="navBtn ${activeTab === "routine" ? "active" : ""}" data-tab="routine"><span class="navDot"></span>Routine</button>
+      <button class="navBtn ${activeTab === "timer" ? "active" : ""}" data-tab="timer"><span class="navDot"></span>Timer${timerLive}</button>
+      <button class="navBtn ${activeTab === "macros" ? "active" : ""}" data-tab="macros"><span class="navDot"></span>Macros</button>
+    </div>
+    ${promptModal ? promptModalHtml() : ""}
+    ${confirmModal ? confirmModalHtml() : ""}
+  `;
+  document.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => setTab(btn.dataset.tab)));
+
+  if (activeTab === "routine") wireRoutineEvents();
+  else if (activeTab === "timer") wireTimerEvents();
+  else wireMacrosEvents();
+  wireGlobalModals();
+}
+
+loadChecked();
+loadCustomTimers();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && timerQueue && !timerFinished && timerRunning) requestWakeLock();
+});
+render();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
+}
+</script>
+</body>
+</html>
