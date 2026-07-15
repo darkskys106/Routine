@@ -4,8 +4,6 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#161616" />
-<link rel="manifest" href="manifest.json" />
-<link rel="icon" href="icon-192.png" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -193,6 +191,35 @@
   .scanHint { position: absolute; bottom: 30px; left: 0; right: 0; text-align: center; color: #fff; font-size: 13px; z-index: 61; padding: 0 24px; }
   .scanFallback { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
   .scanFallback p { color: #ccc; font-size: 14px; margin-bottom: 16px; }
+
+  /* v9 — weight, history, targets, quick-add */
+  .headerRowInline { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 8px; }
+  .headerRowInline h1 { margin-bottom: 0; }
+  .macroCardTarget { font-size: 9px; color: #666; margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .macroCardVal.hit { color: #7fb26a; }
+  .chipRow { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; }
+  .chip { flex: 0 0 auto; background: #222; border: 1px solid #333; color: #e8c88a; border-radius: 999px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; white-space: nowrap; }
+  .statCard { background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 10px; padding: 12px; margin-bottom: 8px; }
+  .statTopRow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .statBig { font-size: 20px; font-weight: 800; color: #e8a23a; font-variant-numeric: tabular-nums; }
+  .statSub { font-size: 11.5px; color: #a59b8a; margin-top: 2px; line-height: 1.4; }
+  .trendUp { color: #7fb26a; font-size: 13px; font-weight: 700; }
+  .trendDown { color: #c25a5a; font-size: 13px; font-weight: 700; }
+  .trendFlat { color: #a59b8a; font-size: 13px; font-weight: 700; }
+  .sparkWrap { margin-top: 10px; }
+  .sparkline { width: 100%; height: 36px; display: block; }
+  .histRow { display: flex; justify-content: space-between; font-size: 12.5px; color: #cfc7b8; padding: 5px 2px; border-bottom: 1px solid #242424; font-variant-numeric: tabular-nums; }
+  .histRow:last-of-type { border-bottom: none; }
+  .histRow .d { color: #888; }
+  .histRow.today .d { color: #e8a23a; }
+  .histAvg { font-size: 12px; color: #a59b8a; padding: 10px 2px 0; line-height: 1.6; border-top: 1px solid #242424; margin-top: 4px; }
+  .histAvg b { color: #e8a23a; }
+  .repHistDay { font-size: 11px; color: #888; margin-top: 8px; text-transform: uppercase; letter-spacing: .04em; }
+  .repHistDay:first-child { margin-top: 0; }
+  .repHistLine { font-size: 12.5px; color: #cfc7b8; padding: 3px 0; }
+  .sessionRepList { text-align: left; max-width: 280px; margin: 0 auto 18px; font-size: 13px; color: #cfc7b8; }
+  .sessionRepList div { padding: 3px 0; }
+  .sessionRepList b { color: #e8a23a; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -200,9 +227,25 @@
 
 <script>
 // =========================================================================
-// v8 — clock-accurate timer, get-ready countdowns, voice + beep cues,
-// wake lock, evidence-based training split (recovery days!), German hang
-// progression, retrieval-practice study slots, misc bug fixes.
+// v9 — architecture + tracking update:
+//  · One delegated event system on #app replaces all per-render rewiring
+//    (~150 lines of wire*Events boilerplate gone, a whole bug class with it)
+//  · Routine store / food DB / weight log parsed once and cached, written
+//    through on save (no more repeated JSON.parse per render)
+//  · TAP·REP counts are now SAVED — per-set rep history on the timer tab
+//    and a session summary on the done screen, so you know what to beat
+//  · Body-weight log with 7-day average, weekly trend and sparkline
+//  · Macro targets on the summary cards (value turns green when hit) and
+//    a 7/30-day intake history — the per-day logs were always stored,
+//    now they're visible
+//  · Quick-add chips for recently logged foods
+//  · Optional nutrition-day rollover (04:00 / noon) so one night shift's
+//    eating lands on one day's total instead of splitting at midnight
+//  · Fixes: checkbox state no longer shifts onto the wrong items after a
+//    delete in edit mode; paused timer no longer keeps its interval alive;
+//    search typing keeps focus natively (results-only re-render); import
+//    validates every section before writing; empty timer queues guarded;
+//    stopping early still saves the reps you'd already tapped.
 // =========================================================================
 
 const PREP_SEC = 5; // Get-ready countdown before each exercise. Change to 2 or 3 if you want it snappier.
@@ -572,12 +615,16 @@ function dateKey(d) {
   d = d || new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-// Now also escapes quotes — a name like My "cool" routine used to break HTML attributes.
 function escapeHtml(str) {
   return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 function round1(x) { if (x === null || x === undefined || isNaN(x)) return 0; return Math.round(x * 10) / 10; }
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+function fmtTime(sec) { sec = Math.max(0, sec); const m = Math.floor(sec / 60); const s = sec % 60; return `${m}:${String(s).padStart(2, "0")}`; }
+function niceDay(key) {
+  // "2026-07-15" -> "Wed 15 Jul" (T12:00 guards against timezone off-by-one)
+  return new Date(key + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
 
 // ---- Audio, voice & haptics ---------------------------------------------
 let audioCtx = null;
@@ -641,62 +688,6 @@ async function requestWakeLock() {
 }
 function releaseWakeLock() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
 
-// Custom dialogs -- native prompt()/confirm()/alert() are unreliable in some
-// mobile/standalone browser contexts, so the app never relies on them.
-function showPrompt(title, defaultValue, onConfirm) { promptModal = { title, value: defaultValue || "", onConfirm }; render(); }
-function showConfirm(title, message, onConfirm, danger) { confirmModal = { title, message, onConfirm, danger: !!danger, alertOnly: false }; render(); }
-function showAlert(title, message) { confirmModal = { title, message, onConfirm: null, danger: false, alertOnly: true }; render(); }
-
-function promptModalHtml() {
-  const p = promptModal;
-  return `<div class="sheet" id="promptBackdrop"><div class="sheetInner">
-    <div class="sheetTitle">${escapeHtml(p.title)}</div>
-    <input class="formInput" id="promptInput" value="${escapeHtml(p.value)}" />
-    <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="smallBtn" id="promptCancel">Cancel</button>
-      <button class="formSaveBtn" style="flex:1;margin-top:0" id="promptOk">OK</button>
-    </div>
-  </div></div>`;
-}
-function confirmModalHtml() {
-  const c = confirmModal;
-  return `<div class="sheet" id="confirmBackdrop"><div class="sheetInner">
-    <div class="sheetTitle">${escapeHtml(c.title)}</div>
-    ${c.message ? `<div style="font-size:13px;color:#ccc;margin-bottom:16px;line-height:1.5">${escapeHtml(c.message)}</div>` : ""}
-    <div style="display:flex;gap:8px">
-      ${c.alertOnly ? "" : `<button class="smallBtn" id="confirmCancel">Cancel</button>`}
-      <button class="${c.danger ? "dangerBtn" : "formSaveBtn"}" style="flex:1;margin-top:0" id="confirmOk">${c.alertOnly ? "OK" : c.danger ? "Delete" : "OK"}</button>
-    </div>
-  </div></div>`;
-}
-function wireGlobalModals() {
-  if (promptModal) {
-    const input = document.getElementById("promptInput");
-    const okBtn = document.getElementById("promptOk");
-    const cancelBtn = document.getElementById("promptCancel");
-    if (input) setTimeout(() => input.focus(), 0);
-    if (okBtn) okBtn.addEventListener("click", () => {
-      const val = document.getElementById("promptInput").value;
-      const cb = promptModal.onConfirm;
-      promptModal = null;
-      if (cb) cb(val);
-      render();
-    });
-    if (cancelBtn) cancelBtn.addEventListener("click", () => { promptModal = null; render(); });
-  }
-  if (confirmModal) {
-    const okBtn = document.getElementById("confirmOk");
-    const cancelBtn = document.getElementById("confirmCancel");
-    if (okBtn) okBtn.addEventListener("click", () => {
-      const cb = confirmModal.onConfirm;
-      confirmModal = null;
-      if (cb) cb();
-      render();
-    });
-    if (cancelBtn) cancelBtn.addEventListener("click", () => { confirmModal = null; render(); });
-  }
-}
-
 // ---------- App state ----------
 let activeTab = "routine";
 
@@ -726,6 +717,8 @@ let pausedRemainingMs = 0;
 let showCustomForm = false;
 let customTimers = [];
 let customFormDraft = { name: "", work: "30", rest: "15", sets: "3" };
+let sessionRepLog = [];     // reps committed during the current workout
+let repHistory = [];        // persisted { d, ex, reps, ts } records
 
 let macroModal = null;
 let scanning = false;
@@ -737,9 +730,71 @@ let manualForm = { barcode: "", name: "", brand: "", kcal: "", protein: "", carb
 let confirmProduct = null;
 let confirmGrams = "100";
 let searchQuery = "";
+let macroTargets = { kcal: null, protein: null, cutoff: 0 };
 
-// ---------- Routine profile store ----------
+// ---------- Targets & the nutrition-day rollover ----------
+function loadTargets() {
+  try {
+    const t = JSON.parse(localStorage.getItem("macroTargets") || "null");
+    if (t && typeof t === "object") {
+      macroTargets = {
+        kcal: typeof t.kcal === "number" && t.kcal > 0 ? Math.round(t.kcal) : null,
+        protein: typeof t.protein === "number" && t.protein > 0 ? Math.round(t.protein) : null,
+        cutoff: [0, 4, 12].includes(t.cutoff) ? t.cutoff : 0,
+      };
+    }
+  } catch (e) {}
+}
+function saveTargets() { try { localStorage.setItem("macroTargets", JSON.stringify(macroTargets)); } catch (e) {} }
+
+// The date key food gets logged under. With a cutoff of 12, everything eaten
+// before noon still counts toward the previous day — so one night shift's
+// eating (evening meal → 01:30 ready meal → 05:30 snack → 09:00 at home)
+// lands on ONE day's total instead of being split across two calendar dates.
+function foodDateKey(now) {
+  const base = now ? new Date(now) : new Date();
+  return dateKey(new Date(base.getTime() - (macroTargets.cutoff || 0) * 3600000));
+}
+function nutritionDayKey(daysAgo) {
+  const d = new Date(Date.now() - (macroTargets.cutoff || 0) * 3600000);
+  d.setDate(d.getDate() - daysAgo);
+  return dateKey(d);
+}
+
+// ---------- Custom dialogs ----------
+// Native prompt()/confirm()/alert() are unreliable in some mobile/standalone
+// browser contexts, so the app never relies on them.
+function showPrompt(title, defaultValue, onConfirm) { promptModal = { title, value: defaultValue || "", onConfirm }; render(); }
+function showConfirm(title, message, onConfirm, danger) { confirmModal = { title, message, onConfirm, danger: !!danger, alertOnly: false }; render(); }
+function showAlert(title, message) { confirmModal = { title, message, onConfirm: null, danger: false, alertOnly: true }; render(); }
+
+function promptModalHtml() {
+  const p = promptModal;
+  return `<div class="sheet"><div class="sheetInner">
+    <div class="sheetTitle">${escapeHtml(p.title)}</div>
+    <input class="formInput" id="promptInput" value="${escapeHtml(p.value)}" />
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="smallBtn" data-action="prompt-cancel">Cancel</button>
+      <button class="formSaveBtn" style="flex:1;margin-top:0" data-action="prompt-ok">OK</button>
+    </div>
+  </div></div>`;
+}
+function confirmModalHtml() {
+  const c = confirmModal;
+  return `<div class="sheet"><div class="sheetInner">
+    <div class="sheetTitle">${escapeHtml(c.title)}</div>
+    ${c.message ? `<div style="font-size:13px;color:#ccc;margin-bottom:16px;line-height:1.5">${escapeHtml(c.message)}</div>` : ""}
+    <div style="display:flex;gap:8px">
+      ${c.alertOnly ? "" : `<button class="smallBtn" data-action="confirm-cancel">Cancel</button>`}
+      <button class="${c.danger ? "dangerBtn" : "formSaveBtn"}" style="flex:1;margin-top:0" data-action="confirm-ok">${c.alertOnly ? "OK" : c.danger ? "Delete" : "OK"}</button>
+    </div>
+  </div></div>`;
+}
+
+// ---------- Routine profile store (cached — parsed once, written through) ----------
+let routineStoreCache = null;
 function loadRoutineStore() {
+  if (routineStoreCache) return routineStoreCache;
   let store = null;
   try {
     const raw = localStorage.getItem("routineProfiles");
@@ -748,6 +803,7 @@ function loadRoutineStore() {
   if (!store || typeof store !== "object" || !store.profiles) {
     store = { profiles: { "Ken's Original": { days: deepClone(BUILTIN_TEMPLATE.days) } }, activeProfile: "Ken's Original", builtinVersion: BUILTIN_VERSION };
     try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
+    routineStoreCache = store;
     return store;
   }
   // Auto-migrate: when the built-in plan changes, refresh "Ken's Original" only.
@@ -757,9 +813,13 @@ function loadRoutineStore() {
     if (!store.profiles[store.activeProfile]) store.activeProfile = "Ken's Original";
     try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
   }
+  routineStoreCache = store;
   return store;
 }
-function saveRoutineStore(store) { try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {} }
+function saveRoutineStore(store) {
+  routineStoreCache = store;
+  try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
+}
 function getActiveProfile() { const store = loadRoutineStore(); return store.profiles[store.activeProfile] || { days: {} }; }
 function getDayItems(day) { const p = getActiveProfile(); return (p.days && p.days[day]) || []; }
 
@@ -840,6 +900,7 @@ function openAddItemForm() { itemFormDraft = { day: selectedDay, index: null, ti
 function openEditItemForm(idx) {
   const items = getDayItems(selectedDay);
   const it = items[idx];
+  if (!it) return;
   itemFormDraft = { day: selectedDay, index: idx, time: it.time, type: it.type, title: it.title, detail: it.detail || "" };
   itemFormOpen = true; render();
 }
@@ -873,6 +934,17 @@ function deleteItemDirect(idx) {
   const prof = store.profiles[store.activeProfile];
   prof.days[selectedDay].splice(idx, 1);
   saveRoutineStore(store);
+  // Fix: checkbox state is keyed by index, so shift every key above the
+  // deleted slot down by one — otherwise ticks jump onto the wrong items.
+  const remapped = {};
+  Object.keys(checked).forEach((k) => {
+    const n = Number(k);
+    if (isNaN(n) || n === idx) return;
+    if (n < idx) remapped[n] = checked[k];
+    else remapped[n - 1] = checked[k];
+  });
+  checked = remapped;
+  persist();
   render();
 }
 function deleteItemConfirm(idx) {
@@ -888,7 +960,7 @@ function routineHTML() {
   const circumference = 2 * Math.PI * 24;
   const offset = circumference * (1 - pct / 100);
 
-  const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === selectedDay ? "active" : ""}" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
+  const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === selectedDay ? "active" : ""}" data-action="select-day" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
 
   const itemsHtml = schedule.length
     ? schedule.map((item, idx) => {
@@ -900,8 +972,8 @@ function routineHTML() {
         const isExpanded = expandedBlock === blockKey;
 
         let expandBtnHtml = "";
-        if (hasExercises) expandBtnHtml = `<button class="expandBtn" data-toggle="${blockKey}">${isExpanded ? "Hide exercises ▲" : "Show exercises ▼"}</button>`;
-        else if (hasCook) expandBtnHtml = `<button class="expandBtn" data-toggle="${blockKey}">${isExpanded ? "Hide cooking steps ▲" : "Show cooking steps ▼"}</button>`;
+        if (hasExercises) expandBtnHtml = `<button class="expandBtn" data-action="toggle-expand" data-key="${blockKey}">${isExpanded ? "Hide exercises ▲" : "Show exercises ▼"}</button>`;
+        else if (hasCook) expandBtnHtml = `<button class="expandBtn" data-action="toggle-expand" data-key="${blockKey}">${isExpanded ? "Hide cooking steps ▲" : "Show cooking steps ▼"}</button>`;
 
         let expandDetailHtml = "";
         if (isExpanded && hasCook) {
@@ -913,7 +985,7 @@ function routineHTML() {
         }
 
         return `<div class="itemWrap">
-          <div class="item ${isChecked ? "checked" : ""}" data-toggle-check="${idx}">
+          <div class="item ${isChecked ? "checked" : ""}" data-action="toggle-check" data-idx="${idx}">
             <div class="dot" style="background:${style.color}"></div>
             <div class="itemBody">
               <div class="itemTime">${escapeHtml(item.time)}</div>
@@ -921,7 +993,7 @@ function routineHTML() {
               ${item.detail ? `<div class="itemDetail">${escapeHtml(item.detail)}</div>` : ""}
             </div>
             <div class="checkbox">${checkSvg(isChecked)}</div>
-            ${editMode ? `<div class="itemActions"><button class="iconBtn" data-edit-item="${idx}">✎</button><button class="iconBtn danger" data-delete-item="${idx}">🗑</button></div>` : ""}
+            ${editMode ? `<div class="itemActions"><button class="iconBtn" data-action="edit-item" data-idx="${idx}">✎</button><button class="iconBtn danger" data-action="delete-item" data-idx="${idx}">🗑</button></div>` : ""}
           </div>
           ${expandBtnHtml}
           ${expandDetailHtml}
@@ -944,16 +1016,16 @@ function routineHTML() {
           </svg>
           <span class="progressText">${pct}%</span>
         </div>
-        <button class="manageBtn" id="manageBtn">⚙ Routines</button>
+        <button class="manageBtn" data-action="open-manage">⚙ Routines</button>
       </div>
     </div>
     <div class="dayTabs">${dayTabsHtml}</div>
     <div class="resetRow">
       ${doneCount}/${schedule.length} done today &nbsp;·&nbsp;
-      <button class="resetLink" id="resetBtn">reset day</button> &nbsp;·&nbsp;
-      <button class="editToggleBtn" id="editToggleBtn">${editMode ? "done editing" : "edit"}</button>
+      <button class="resetLink" data-action="reset-day">reset day</button> &nbsp;·&nbsp;
+      <button class="editToggleBtn" data-action="edit-toggle">${editMode ? "done editing" : "edit"}</button>
     </div>
-    ${editMode ? `<button class="addItemBtn" id="addItemBtn">+ Add item</button>` : ""}
+    ${editMode ? `<button class="addItemBtn" data-action="add-item">+ Add item</button>` : ""}
     <div class="list">${itemsHtml}</div>
     ${itemFormOpen ? itemFormSheetHtml() : ""}
     ${manageSheetOpen ? manageSheetHtml() : ""}
@@ -963,9 +1035,9 @@ function routineHTML() {
 function itemFormSheetHtml() {
   const f = itemFormDraft;
   const isNew = f.index === null;
-  return `<div class="sheet" id="itemFormBackdrop">
+  return `<div class="sheet" data-action="item-form-backdrop">
     <div class="sheetInner">
-      <button class="sheetClose" id="itemFormClose">✕</button>
+      <button class="sheetClose" data-action="item-form-close">✕</button>
       <div class="sheetTitle">${isNew ? "Add item" : "Edit item"}</div>
       <div class="formField"><label class="formLabel">Time</label><input class="formInput" id="if_time" value="${escapeHtml(f.time)}" placeholder="e.g. 21:30 or 16:15–16:35" /></div>
       <div class="formField"><label class="formLabel">Type</label>
@@ -974,8 +1046,8 @@ function itemFormSheetHtml() {
       <div class="formField"><label class="formLabel">Title</label><input class="formInput" id="if_title" value="${escapeHtml(f.title)}" /></div>
       <div class="formField"><label class="formLabel">Detail (optional)</label><input class="formInput" id="if_detail" value="${escapeHtml(f.detail || "")}" /></div>
       <div class="formNote">Exercise breakdowns and rep timers can be added via Manage Routines → Build with AI.</div>
-      <button class="formSaveBtn" id="if_save">Save</button>
-      ${!isNew ? `<button class="dangerBtn" style="margin-top:8px" id="if_delete">Delete item</button>` : ""}
+      <button class="formSaveBtn" data-action="item-form-save">Save</button>
+      ${!isNew ? `<button class="dangerBtn" style="margin-top:8px" data-action="item-form-delete">Delete item</button>` : ""}
     </div>
   </div>`;
 }
@@ -983,22 +1055,22 @@ function itemFormSheetHtml() {
 function manageSheetHtml() {
   const store = loadRoutineStore();
   const names = Object.keys(store.profiles);
-  return `<div class="sheet" id="manageBackdrop">
+  return `<div class="sheet" data-action="manage-backdrop">
     <div class="sheetInner">
-      <button class="sheetClose" id="manageClose">✕</button>
+      <button class="sheetClose" data-action="manage-close">✕</button>
       <div class="sheetTitle">Manage routines</div>
-      ${names.map((n) => `<div class="profileRow" data-switch-profile="${escapeHtml(n)}"><span class="profileRowName">${escapeHtml(n)}</span>${n === store.activeProfile ? `<span class="profileRowActive">active</span>` : ""}</div>`).join("")}
+      ${names.map((n) => `<div class="profileRow" data-action="switch-profile" data-name="${escapeHtml(n)}"><span class="profileRowName">${escapeHtml(n)}</span>${n === store.activeProfile ? `<span class="profileRowActive">active</span>` : ""}</div>`).join("")}
       <div class="dividerLine"></div>
-      <button class="sheetOption" id="newBlankBtn">+ New blank routine</button>
-      <button class="sheetOption" id="saveAsBtn">Save current as new...</button>
-      <button class="sheetOption" id="restoreOriginalBtn">Restore Ken's original</button>
-      <button class="sheetOption" id="deleteProfileBtn">Delete current routine</button>
+      <button class="sheetOption" data-action="new-blank">+ New blank routine</button>
+      <button class="sheetOption" data-action="save-as">Save current as new...</button>
+      <button class="sheetOption" data-action="restore-original">Restore Ken's original</button>
+      <button class="sheetOption" data-action="delete-profile">Delete current routine</button>
       <div class="dividerLine"></div>
-      <button class="sheetOption" id="aiToggleBtn">🤖 Build with AI</button>
+      <button class="sheetOption" data-action="ai-toggle">🤖 Build with AI</button>
       ${aiPanelOpen ? aiPanelHtml() : ""}
       <div class="dividerLine"></div>
-      <button class="dangerBtn" id="resetAllBtn">⚠ Reset all app data</button>
-      <div style="font-size:11px;color:#666;margin-top:8px;line-height:1.5">This clears everything saved in this browser -- routines, food log, custom timers. The file itself still ships with the built-in original routine as its default for anyone who opens a fresh copy of it, so clearing your data here doesn't strip it from the file. If you want a copy to hand out with no routine pre-loaded, ask for a "blank starter" version of the file.</div>
+      <button class="dangerBtn" data-action="reset-all">⚠ Reset all app data</button>
+      <div style="font-size:11px;color:#666;margin-top:8px;line-height:1.5">This clears everything saved in this browser -- routines, food log, weight log, rep history, custom timers. The file itself still ships with the built-in original routine as its default for anyone who opens a fresh copy of it, so clearing your data here doesn't strip it from the file. If you want a copy to hand out with no routine pre-loaded, ask for a "blank starter" version of the file.</div>
     </div>
   </div>`;
 }
@@ -1008,71 +1080,42 @@ function aiPanelHtml() {
     <div style="margin:10px 0">
       <div class="formLabel">Copy this into Claude, ChatGPT, or any AI, fill in your routine, then paste its reply below.</div>
       <textarea class="aiPromptBox" id="aiPromptBox" readonly>${escapeHtml(AI_PROMPT_TEMPLATE)}</textarea>
-      <button class="copyBtn" id="copyPromptBtn">Copy prompt</button>
+      <button class="copyBtn" id="copyPromptBtn" data-action="copy-prompt">Copy prompt</button>
     </div>
     <div class="formField">
       <label class="formLabel">Paste the AI's JSON reply here</label>
-      <textarea class="pasteBox" id="aiPasteBox">${escapeHtml(aiPasteText)}</textarea>
+      <textarea class="pasteBox" data-input="ai-paste">${escapeHtml(aiPasteText)}</textarea>
     </div>
-    <button class="formSaveBtn" id="importAiBtn">Import as new routine</button>
+    <button class="formSaveBtn" data-action="import-ai">Import as new routine</button>
   `;
 }
 
-function wireRoutineEvents() {
-  document.querySelectorAll(".dayTab").forEach((btn) => btn.addEventListener("click", () => selectDay(btn.dataset.day)));
-  document.querySelectorAll("[data-toggle-check]").forEach((el) => el.addEventListener("click", () => toggle(Number(el.dataset.toggleCheck))));
-  document.querySelectorAll("[data-toggle]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); toggleExpand(btn.dataset.toggle); }));
-  const resetBtn = document.getElementById("resetBtn"); if (resetBtn) resetBtn.addEventListener("click", resetDay);
-  const editToggleBtn = document.getElementById("editToggleBtn"); if (editToggleBtn) editToggleBtn.addEventListener("click", () => { editMode = !editMode; render(); });
-  const addItemBtn = document.getElementById("addItemBtn"); if (addItemBtn) addItemBtn.addEventListener("click", openAddItemForm);
-  document.querySelectorAll("[data-edit-item]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); openEditItemForm(Number(btn.dataset.editItem)); }));
-  document.querySelectorAll("[data-delete-item]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); deleteItemConfirm(Number(btn.dataset.deleteItem)); }));
-  const manageBtn = document.getElementById("manageBtn"); if (manageBtn) manageBtn.addEventListener("click", () => { manageSheetOpen = true; render(); });
-
-  const ifBackdrop = document.getElementById("itemFormBackdrop");
-  const ifClose = document.getElementById("itemFormClose"); if (ifClose) ifClose.addEventListener("click", closeItemForm);
-  if (ifBackdrop) ifBackdrop.addEventListener("click", (e) => { if (e.target === ifBackdrop) closeItemForm(); });
-  const ifSave = document.getElementById("if_save"); if (ifSave) ifSave.addEventListener("click", saveItemForm);
-  const ifDelete = document.getElementById("if_delete"); if (ifDelete) ifDelete.addEventListener("click", () => { const idx = itemFormDraft.index; closeItemForm(); deleteItemConfirm(idx); });
-
-  const mBackdrop = document.getElementById("manageBackdrop");
-  const mClose = document.getElementById("manageClose"); if (mClose) mClose.addEventListener("click", () => { manageSheetOpen = false; aiPanelOpen = false; render(); });
-  if (mBackdrop) mBackdrop.addEventListener("click", (e) => { if (e.target === mBackdrop) { manageSheetOpen = false; aiPanelOpen = false; render(); } });
-  document.querySelectorAll("[data-switch-profile]").forEach((row) => row.addEventListener("click", () => { switchProfile(row.dataset.switchProfile); manageSheetOpen = false; render(); }));
-  const newBlankBtn = document.getElementById("newBlankBtn");
-  if (newBlankBtn) newBlankBtn.addEventListener("click", () => {
-    showPrompt("Name for the new blank routine:", "My Routine", (name) => { if (name && name.trim()) { createBlankProfile(name.trim()); manageSheetOpen = false; } });
-  });
-  const saveAsBtn = document.getElementById("saveAsBtn");
-  if (saveAsBtn) saveAsBtn.addEventListener("click", () => {
-    showPrompt("Save current routine as:", loadRoutineStore().activeProfile + " copy", (name) => { if (name && name.trim()) { saveAsNewProfile(name.trim()); manageSheetOpen = false; } });
-  });
-  const restoreBtn = document.getElementById("restoreOriginalBtn");
-  if (restoreBtn) restoreBtn.addEventListener("click", () => {
-    showConfirm("Restore Ken's original routine?", "This won't affect your other saved routines.", () => { restoreOriginal(); manageSheetOpen = false; });
-  });
-  const deleteProfBtn = document.getElementById("deleteProfileBtn");
-  if (deleteProfBtn) deleteProfBtn.addEventListener("click", () => {
-    showConfirm("Delete the currently active routine?", "This can't be undone.", () => { deleteActiveProfile(); manageSheetOpen = false; }, true);
-  });
-  const aiToggleBtn = document.getElementById("aiToggleBtn"); if (aiToggleBtn) aiToggleBtn.addEventListener("click", () => { aiPanelOpen = !aiPanelOpen; render(); });
-  const copyPromptBtn = document.getElementById("copyPromptBtn");
-  if (copyPromptBtn) copyPromptBtn.addEventListener("click", () => {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(AI_PROMPT_TEMPLATE).then(() => { copyPromptBtn.textContent = "Copied!"; setTimeout(() => { copyPromptBtn.textContent = "Copy prompt"; }, 1500); }).catch(() => { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); });
-    } else { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); }
-  });
-  const aiPasteBoxEl = document.getElementById("aiPasteBox"); if (aiPasteBoxEl) aiPasteBoxEl.addEventListener("input", (e) => { aiPasteText = e.target.value; });
-  const importAiBtn = document.getElementById("importAiBtn"); if (importAiBtn) importAiBtn.addEventListener("click", importAiRoutine);
-  const resetAllBtn = document.getElementById("resetAllBtn");
-  if (resetAllBtn) resetAllBtn.addEventListener("click", () => {
-    showConfirm("Reset ALL app data?", "This clears every routine, your food log, and custom timers saved in this browser. This can't be undone.", () => { try { localStorage.clear(); } catch (e) {} location.reload(); }, true);
-  });
-}
-
 // ---------- Timer tab ----------
-function loadCustomTimers() { try { customTimers = JSON.parse(localStorage.getItem("customTimers") || "[]"); } catch (e) { customTimers = []; } }
+function loadCustomTimers() { try { customTimers = JSON.parse(localStorage.getItem("customTimers") || "[]"); } catch (e) { customTimers = []; } if (!Array.isArray(customTimers)) customTimers = []; }
 function saveCustomTimers() { try { localStorage.setItem("customTimers", JSON.stringify(customTimers)); } catch (e) {} }
+
+// ---------- Rep history (persisted from the TAP·REP button) ----------
+function loadRepHistory() {
+  try { repHistory = JSON.parse(localStorage.getItem("repHistory") || "[]"); } catch (e) { repHistory = []; }
+  if (!Array.isArray(repHistory)) repHistory = [];
+}
+function saveRepHistory() {
+  if (repHistory.length > 500) repHistory = repHistory.slice(-500);
+  try { localStorage.setItem("repHistory", JSON.stringify(repHistory)); } catch (e) {}
+}
+// Called whenever the timer LEAVES a phase (advance, skip, stop, finish):
+// if it was a work phase with taps, the set is saved before the count resets.
+function commitCurrentReps() {
+  if (!timerQueue) { repTapCount = 0; return; }
+  const p = timerQueue[timerIndex];
+  if (p && p.phase === "work" && repTapCount > 0) {
+    const rec = { d: dateKey(), ex: p.exerciseName, reps: repTapCount, ts: Date.now() };
+    repHistory.push(rec);
+    saveRepHistory();
+    sessionRepLog.push(rec);
+  }
+  repTapCount = 0;
+}
 
 function getTimerableItemsForDay(day) { return getDayItems(day).filter((it) => it.type === "workout" && it.timerSets && it.timerSets.length); }
 
@@ -1123,8 +1166,10 @@ function playPhaseCue(p) {
 }
 
 function startTimerQueue(queue) {
+  if (!queue || !queue.length) return; // guard: malformed timerSets (e.g. sets: 0 from an AI import)
   ensureAudioCtx();
   timerQueue = queue; timerIndex = 0; timerFinished = false; timerRunning = true; repTapCount = 0;
+  sessionRepLog = [];
   timerRemaining = queue[0].durationSec;
   phaseEndsAt = Date.now() + timerRemaining * 1000;
   clearInterval(timerIntervalId);
@@ -1150,7 +1195,8 @@ function tickTimer() {
     updateTimerNumber();
     return;
   }
-  // One or more phases elapsed — advance and catch up.
+  // One or more phases elapsed — save any tapped reps, then advance and catch up.
+  commitCurrentReps();
   let i = timerIndex, ends = phaseEndsAt;
   while (true) {
     if (i >= timerQueue.length - 1) { finishWorkout(); return; }
@@ -1159,7 +1205,7 @@ function tickTimer() {
     rem = Math.ceil((ends - now) / 1000);
     if (rem > 0) break;
   }
-  timerIndex = i; phaseEndsAt = ends; timerRemaining = rem; repTapCount = 0;
+  timerIndex = i; phaseEndsAt = ends; timerRemaining = rem;
   playPhaseCue(timerQueue[i]);
   if (activeTab === "timer") render();
 }
@@ -1172,7 +1218,9 @@ function updateTimerNumber() {
   }
 }
 function finishWorkout() {
+  commitCurrentReps();
   clearInterval(timerIntervalId);
+  timerIntervalId = null;
   timerRunning = false; timerFinished = true;
   releaseWakeLock();
   cueDone(); vibrate([200, 100, 200, 100, 200]); speak("Workout complete. Nice work.");
@@ -1183,18 +1231,23 @@ function pauseResumeTimer() {
   if (timerRunning) {
     pausedRemainingMs = Math.max(0, phaseEndsAt - Date.now());
     timerRunning = false;
+    clearInterval(timerIntervalId); // fix: don't leave the 250ms interval firing while paused
+    timerIntervalId = null;
   } else {
     ensureAudioCtx();
     phaseEndsAt = Date.now() + pausedRemainingMs;
     timerRunning = true;
+    clearInterval(timerIntervalId);
+    timerIntervalId = setInterval(tickTimer, 250);
     requestWakeLock();
   }
   render();
 }
 function skipPhase() {
   if (!timerQueue) return;
+  commitCurrentReps();
   if (timerIndex >= timerQueue.length - 1) { finishWorkout(); return; }
-  timerIndex += 1; repTapCount = 0;
+  timerIndex += 1;
   timerRemaining = timerQueue[timerIndex].durationSec;
   phaseEndsAt = Date.now() + timerRemaining * 1000;
   pausedRemainingMs = timerRemaining * 1000;
@@ -1202,13 +1255,15 @@ function skipPhase() {
   render();
 }
 function stopTimer() {
+  commitCurrentReps(); // sets done before stopping still count
   clearInterval(timerIntervalId);
+  timerIntervalId = null;
   releaseWakeLock();
   try { speechSynthesis.cancel(); } catch (e) {}
   timerQueue = null; timerRunning = false; timerFinished = false; timerPreviewItem = null;
   render();
 }
-function finishDone() { timerQueue = null; timerFinished = false; timerPreviewItem = null; render(); }
+function finishDone() { timerQueue = null; timerFinished = false; timerPreviewItem = null; sessionRepLog = []; render(); }
 function tapRep() {
   repTapCount += 1;
   vibrate(30);
@@ -1216,11 +1271,45 @@ function tapRep() {
   const b = document.getElementById("repTapBtn");
   if (b && b.firstChild) b.firstChild.textContent = repTapCount;
 }
-function fmtTime(sec) { const m = Math.floor(sec / 60); const s = sec % 60; return `${m}:${String(s).padStart(2, "0")}`; }
+
+function saveCustomFromForm() {
+  const name = document.getElementById("cf_name").value.trim() || "Custom exercise";
+  const work = parseInt(document.getElementById("cf_work").value, 10) || 30;
+  const rest = parseInt(document.getElementById("cf_rest").value, 10) || 15;
+  const sets = parseInt(document.getElementById("cf_sets").value, 10) || 1;
+  customTimers.push({ name, work, rest, sets });
+  saveCustomTimers();
+  showCustomForm = false;
+  customFormDraft = { name: "", work: "30", rest: "15", sets: "3" };
+  render();
+}
+
+// Groups one day's records as "Exercise — 10 / 9 / 8"
+function groupRepsByExercise(recs) {
+  const g = {}; const order = [];
+  recs.forEach((r) => { if (!g[r.ex]) { g[r.ex] = []; order.push(r.ex); } g[r.ex].push(r.reps); });
+  return order.map((ex) => ({ ex, sets: g[ex] }));
+}
+function recentRepsHtml() {
+  if (!repHistory.length) return "";
+  const seen = []; // distinct days, most recent first
+  for (let i = repHistory.length - 1; i >= 0 && seen.length < 3; i--) {
+    if (!seen.includes(repHistory[i].d)) seen.push(repHistory[i].d);
+  }
+  const parts = seen.map((d) => {
+    const dayRecs = repHistory.filter((r) => r.d === d);
+    const label = d === dateKey() ? "Today" : niceDay(d);
+    return `<div class="repHistDay">${label}</div>` + groupRepsByExercise(dayRecs).map((g) => `<div class="repHistLine">${escapeHtml(g.ex)} — ${g.sets.join(" / ")}</div>`).join("");
+  });
+  return `<div class="sectionLabel">Recent reps</div><div class="statCard">${parts.join("")}<div class="statSub" style="margin-top:8px">Counted with the TAP·REP button during work sets — saved automatically, so you know exactly what to beat next session.</div></div>`;
+}
 
 function timerHTML() {
   if (timerFinished) {
-    return `<div class="doneScreen"><div class="big">✅</div><div style="font-size:20px;font-weight:700;margin-bottom:6px">Workout complete</div><div style="font-size:13px;color:#a59b8a;margin-bottom:24px">Nice work. Log any food you need to, then get on with your night.</div><button class="startBtn" id="doneBtn">Done</button></div>`;
+    const sessionHtml = sessionRepLog.length
+      ? `<div class="sessionRepList">${groupRepsByExercise(sessionRepLog).map((g) => `<div><b>${escapeHtml(g.ex)}</b> — ${g.sets.join(" / ")} reps</div>`).join("")}<div class="statSub" style="margin-top:6px">Saved to your rep history.</div></div>`
+      : "";
+    return `<div class="doneScreen"><div class="big">✅</div><div style="font-size:20px;font-weight:700;margin-bottom:6px">Workout complete</div><div style="font-size:13px;color:#a59b8a;margin-bottom:18px">Nice work. Log any food you need to, then get on with your night.</div>${sessionHtml}<button class="startBtn" data-action="timer-done">Done</button></div>`;
   }
   if (timerQueue) {
     const phase = timerQueue[timerIndex];
@@ -1242,38 +1331,37 @@ function timerHTML() {
       <div class="timerBigNumber${timerRemaining <= 3 ? " endingSoon" : ""}" id="timerBigNumber">${fmtTime(timerRemaining)}</div>
       <div class="timerRepsLabel">${escapeHtml(phase.reps || "")}</div>
       ${nextUpHtml}
-      ${showRepTap ? `<button class="repTapBtn" id="repTapBtn">${repTapCount}<span>TAP/REP</span></button>` : ""}
+      ${showRepTap ? `<button class="repTapBtn" id="repTapBtn" data-action="rep-tap">${repTapCount}<span>TAP/REP</span></button>` : ""}
       <div class="timerControls">
-        <button class="timerBtn" id="pauseResumeBtn">${timerRunning ? "Pause" : "Resume"}</button>
-        <button class="timerBtn secondary" id="skipBtn">Skip</button>
-        <button class="timerBtn secondary" id="stopBtn">Stop</button>
-        <button class="timerBtn secondary" id="soundToggleBtn">${soundModeLabel()}</button>
+        <button class="timerBtn" data-action="pause-resume">${timerRunning ? "Pause" : "Resume"}</button>
+        <button class="timerBtn secondary" data-action="skip-phase">Skip</button>
+        <button class="timerBtn secondary" data-action="stop-timer">Stop</button>
+        <button class="timerBtn secondary" data-action="sound-toggle">${soundModeLabel()}</button>
       </div>
       <div class="timerQueueList">${upcoming.map((p, i) => `<div class="timerQueueItem ${i === 0 ? "current" : ""}">${p.phase === "work" ? "●" : p.phase === "rest" ? "○" : "▸"} ${escapeHtml(p.exerciseName)} — ${p.phase === "prep" ? "get ready" : `set ${p.setIdx}/${p.totalSets} ${p.phase}`} (${p.durationSec}s)</div>`).join("")}</div>
     </div>`;
   }
   if (timerPreviewItem) {
     const it = timerPreviewItem;
-    return `<button class="backLink" id="backToDayList">← back</button>
+    return `<button class="backLink" data-action="back-preview">← back</button>
       <h1 style="font-size:20px;margin-bottom:4px">${escapeHtml(it.title)}</h1>
       <div style="font-size:12px;color:#888;margin-bottom:14px">${escapeHtml(it.time)}</div>
       <div class="previewList">${it.timerSets.map((ex) => `<div class="previewItem"><div class="previewName">${escapeHtml(ex.name)}</div><div class="previewMeta">${escapeHtml(ex.reps)} · ${ex.sets} set${ex.sets > 1 ? "s" : ""} · rest ${ex.restSec}s between sets</div></div>`).join("")}
       <div class="previewMeta" style="padding:6px 2px 0">Total ≈ ${estimateMinutes(it)} min. Every rest and ${PREP_SEC}s get-ready is built in — press start and just follow the countdown.</div></div>
-      <button class="startBtn" id="startBtn">Start</button>
-      <button class="smallBtn" style="width:100%;margin-top:10px" id="soundToggleBtn">${soundModeLabel()} — tap to change</button>`;
+      <button class="startBtn" data-action="start-preview">Start</button>
+      <button class="smallBtn" style="width:100%;margin-top:10px" data-action="sound-toggle">${soundModeLabel()} — tap to change</button>`;
   }
 
-  loadCustomTimers();
   const day = timerSelectedDay;
   const items = getTimerableItemsForDay(day);
-  const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === day ? "active" : ""}" data-timerday="${d}">${d.slice(0, 3)}</button>`).join("");
+  const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === day ? "active" : ""}" data-action="timer-day" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
   const buckets = new Set(items.map((it) => timeBucket(it.time)));
   let lastBucket = null;
   const cardsHtml = items.map((it, i) => {
     const b = timeBucket(it.time);
     let head = "";
     if (buckets.size > 1 && b !== lastBucket) { head = `<div class="sectionLabel">${b}</div>`; lastBucket = b; }
-    return head + `<div class="timerDayCard" data-timeritem="${i}"><div class="timerDayCardTitle">${escapeHtml(it.title)}</div><div class="timerDayCardMeta">${escapeHtml(it.time)} · ${it.timerSets.length} exercise${it.timerSets.length > 1 ? "s" : ""} · ~${estimateMinutes(it)} min</div></div>`;
+    return head + `<div class="timerDayCard" data-action="timer-item" data-idx="${i}"><div class="timerDayCardTitle">${escapeHtml(it.title)}</div><div class="timerDayCardMeta">${escapeHtml(it.time)} · ${it.timerSets.length} exercise${it.timerSets.length > 1 ? "s" : ""} · ~${estimateMinutes(it)} min</div></div>`;
   }).join("");
   return `
     <div class="eyebrow">WORKOUT TIMER</div>
@@ -1282,8 +1370,8 @@ function timerHTML() {
     ${items.length ? cardsHtml
       : `<div class="emptyNote">No timed workouts set for ${day} — that means it's a rest or skill-only day, and rest is where the muscle actually gets built.<br/>Need something ad hoc? Use a custom timer below.</div>`}
     <div class="sectionLabel">Custom</div>
-    ${customTimers.map((ct, i) => `<div class="previewItem" style="display:flex;justify-content:space-between;align-items:center"><div><div class="previewName">${escapeHtml(ct.name)}</div><div class="previewMeta">${ct.work}s work · ${ct.rest}s rest · ${ct.sets} sets</div></div><button class="tinyBtn" data-run-custom="${i}">Run</button></div>`).join("")}
-    <button class="customBtn" id="newCustomBtn">+ Create custom timer</button>
+    ${customTimers.map((ct, i) => `<div class="previewItem" style="display:flex;justify-content:space-between;align-items:center"><div><div class="previewName">${escapeHtml(ct.name)}</div><div class="previewMeta">${ct.work}s work · ${ct.rest}s rest · ${ct.sets} sets</div></div><button class="tinyBtn" data-action="run-custom" data-idx="${i}">Run</button></div>`).join("")}
+    <button class="customBtn" data-action="new-custom-toggle">+ Create custom timer</button>
     ${showCustomForm ? `
       <div class="formField"><label class="formLabel">Name</label><input class="formInput" id="cf_name" value="${escapeHtml(customFormDraft.name)}" placeholder="e.g. Farmer's carries" /></div>
       <div class="formRow">
@@ -1291,61 +1379,33 @@ function timerHTML() {
         <div class="formField"><label class="formLabel">Rest (sec)</label><input class="formInput" id="cf_rest" type="number" value="${escapeHtml(customFormDraft.rest)}" /></div>
         <div class="formField"><label class="formLabel">Sets</label><input class="formInput" id="cf_sets" type="number" value="${escapeHtml(customFormDraft.sets)}" /></div>
       </div>
-      <button class="formSaveBtn" id="saveCustomBtn">Save timer</button>` : ""}
+      <button class="formSaveBtn" data-action="save-custom">Save timer</button>` : ""}
+    ${recentRepsHtml()}
   `;
 }
 
-function wireTimerEvents() {
-  if (timerFinished) { const b = document.getElementById("doneBtn"); if (b) b.addEventListener("click", finishDone); return; }
-  if (timerQueue) {
-    const pr = document.getElementById("pauseResumeBtn"); if (pr) pr.addEventListener("click", pauseResumeTimer);
-    const sk = document.getElementById("skipBtn"); if (sk) sk.addEventListener("click", skipPhase);
-    const st = document.getElementById("stopBtn"); if (st) st.addEventListener("click", stopTimer);
-    const rt = document.getElementById("repTapBtn"); if (rt) rt.addEventListener("click", tapRep);
-    const snd = document.getElementById("soundToggleBtn"); if (snd) snd.addEventListener("click", cycleSoundMode);
-    return;
-  }
-  if (timerPreviewItem) {
-    const back = document.getElementById("backToDayList"); if (back) back.addEventListener("click", backFromPreview);
-    const start = document.getElementById("startBtn"); if (start) start.addEventListener("click", startPreviewTimer);
-    const snd = document.getElementById("soundToggleBtn"); if (snd) snd.addEventListener("click", cycleSoundMode);
-    return;
-  }
-  document.querySelectorAll("[data-timerday]").forEach((btn) => btn.addEventListener("click", () => selectTimerDay(btn.dataset.timerday)));
-  const items = getTimerableItemsForDay(timerSelectedDay);
-  document.querySelectorAll("[data-timeritem]").forEach((card) => card.addEventListener("click", () => selectTimerItem(items[Number(card.dataset.timeritem)])));
-  document.querySelectorAll("[data-run-custom]").forEach((btn) => btn.addEventListener("click", () => startCustomTimer(customTimers[Number(btn.dataset.runCustom)])));
-  const newBtn = document.getElementById("newCustomBtn"); if (newBtn) newBtn.addEventListener("click", () => { showCustomForm = !showCustomForm; render(); });
-  const saveBtn = document.getElementById("saveCustomBtn");
-  if (saveBtn) saveBtn.addEventListener("click", () => {
-    const name = document.getElementById("cf_name").value.trim() || "Custom exercise";
-    const work = parseInt(document.getElementById("cf_work").value, 10) || 30;
-    const rest = parseInt(document.getElementById("cf_rest").value, 10) || 15;
-    const sets = parseInt(document.getElementById("cf_sets").value, 10) || 1;
-    customTimers.push({ name, work, rest, sets });
-    saveCustomTimers();
-    showCustomForm = false;
-    customFormDraft = { name: "", work: "30", rest: "15", sets: "3" };
-    render();
-  });
-}
-
 // ---------- Macros tab ----------
-function loadFoodDB() { try { return JSON.parse(localStorage.getItem("foodDB") || "{}"); } catch (e) { return {}; } }
-function saveFoodDB(db) { try { localStorage.setItem("foodDB", JSON.stringify(db)); } catch (e) {} }
-function loadFoodLog(dk) { try { return JSON.parse(localStorage.getItem("foodLog:" + dk) || "[]"); } catch (e) { return []; } }
+let foodDBCache = null;
+function loadFoodDB() {
+  if (foodDBCache) return foodDBCache;
+  try { foodDBCache = JSON.parse(localStorage.getItem("foodDB") || "{}"); } catch (e) { foodDBCache = {}; }
+  if (!foodDBCache || typeof foodDBCache !== "object") foodDBCache = {};
+  return foodDBCache;
+}
+function saveFoodDB(db) { foodDBCache = db; try { localStorage.setItem("foodDB", JSON.stringify(db)); } catch (e) {} }
+function loadFoodLog(dk) { try { const v = JSON.parse(localStorage.getItem("foodLog:" + dk) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
 function saveFoodLog(dk, arr) { try { localStorage.setItem("foodLog:" + dk, JSON.stringify(arr)); } catch (e) {} }
 function slugify(name) { return "manual_" + name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") + "_" + Date.now().toString(36).slice(-4); }
 function computeTotals(entries) { return entries.reduce((acc, e) => ({ kcal: acc.kcal + (e.kcal || 0), protein: acc.protein + (e.protein || 0), carbs: acc.carbs + (e.carbs || 0), fat: acc.fat + (e.fat || 0) }), { kcal: 0, protein: 0, carbs: 0, fat: 0 }); }
 
 function openAddFoodSheet() { macroModal = "options"; render(); }
 function closeModal() { macroModal = null; render(); }
-function openManualEntry(prefill) { manualForm = Object.assign({ barcode: "", name: "", brand: "", kcal: "", protein: "", carbs: "", fat: "", grams: "100", editingExisting: false, existingKey: null }, prefill || {}); macroModal = "manual"; render(); }
+function openManualEntry(prefill) { manualForm = Object.assign({ barcode: "", name: "", brand: "", kcal: "", protein: "", carbs: "", fat: "", grams: "100", editingExisting: false, existingKey: null, fromConfirm: false }, prefill || {}); macroModal = "manual"; render(); }
 function openSearch() { macroModal = "search"; searchQuery = ""; render(); }
 function openConfirm(product) { confirmProduct = product; confirmGrams = "100"; macroModal = "confirmLog"; render(); }
 function editFoodEntry(key) {
   const db = loadFoodDB(); const p = db[key]; if (!p) return;
-  openManualEntry({ barcode: p.barcode || "", name: p.name, brand: p.brand || "", kcal: String(p.kcal), protein: String(p.protein ?? ""), carbs: String(p.carbs ?? ""), fat: String(p.fat ?? ""), grams: "100", editingExisting: true, existingKey: key });
+  openManualEntry({ barcode: p.barcode || "", name: p.name, brand: p.brand || "", kcal: String(p.kcal ?? ""), protein: String(p.protein ?? ""), carbs: String(p.carbs ?? ""), fat: String(p.fat ?? ""), grams: "100", editingExisting: true, existingKey: key });
 }
 async function fetchOFF(barcode) {
   try {
@@ -1376,21 +1436,260 @@ function saveManualForm() {
   const fat = parseFloat(document.getElementById("mf_fat").value) || 0;
   const db = loadFoodDB();
   const key = f.existingKey || f.barcode || slugify(name);
+  const prevLastUsed = db[key] && db[key].lastUsed;
   const entry = { key, barcode: f.barcode || null, name, brand, kcal, protein, carbs, fat, source: f.barcode ? "off-corrected" : "manual", updated: Date.now() };
+  if (prevLastUsed) entry.lastUsed = prevLastUsed;
   db[key] = entry; saveFoodDB(db);
-  if (!f.editingExisting) { const grams = parseFloat(document.getElementById("mf_grams").value) || 100; addLogEntry(entry, grams); }
-  macroModal = null; render();
+  if (!f.editingExisting) {
+    const grams = parseFloat(document.getElementById("mf_grams").value) || 100;
+    addLogEntry(entry, grams);
+    macroModal = null;
+  } else if (f.fromConfirm) {
+    openConfirm(entry); // came from the log screen — go back there with the corrected macros
+    return;
+  } else {
+    macroModal = null;
+  }
+  render();
 }
 function addLogEntry(product, grams) {
-  const dk = dateKey(); const log = loadFoodLog(dk); const factor = grams / 100;
-  log.push({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: product.name, grams, kcal: Math.round(product.kcal * factor), protein: round1(product.protein * factor), carbs: round1(product.carbs * factor), fat: round1(product.fat * factor), time: new Date().toISOString() });
+  const dk = foodDateKey(); const log = loadFoodLog(dk); const factor = grams / 100;
+  log.push({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: product.name, grams, kcal: Math.round((product.kcal || 0) * factor), protein: round1(product.protein * factor), carbs: round1(product.carbs * factor), fat: round1(product.fat * factor), time: new Date().toISOString() });
   saveFoodLog(dk, log);
+  if (product.key) { // remember for the quick-add row
+    const db = loadFoodDB();
+    if (db[product.key]) { db[product.key].lastUsed = Date.now(); saveFoodDB(db); }
+  }
 }
 function confirmLogSubmit() { const grams = parseFloat(document.getElementById("cl_grams").value) || 100; addLogEntry(confirmProduct, grams); macroModal = null; render(); }
-function deleteLogEntry(id) { const dk = dateKey(); let log = loadFoodLog(dk); log = log.filter((e) => e.id !== id); saveFoodLog(dk, log); render(); }
+function deleteLogEntry(id) { const dk = foodDateKey(); let log = loadFoodLog(dk); log = log.filter((e) => e.id !== id); saveFoodLog(dk, log); render(); }
 
+// ---------- Body-weight log ----------
+let weightLogCache = null;
+function loadWeightLog() {
+  if (weightLogCache) return weightLogCache;
+  try { weightLogCache = JSON.parse(localStorage.getItem("weightLog") || "{}"); } catch (e) { weightLogCache = {}; }
+  if (!weightLogCache || typeof weightLogCache !== "object") weightLogCache = {};
+  return weightLogCache;
+}
+function saveWeightLog() { try { localStorage.setItem("weightLog", JSON.stringify(weightLogCache || {})); } catch (e) {} }
+function saveWeightValue(raw) {
+  const v = parseFloat(String(raw).replace(",", "."));
+  if (isNaN(v) || v < 20 || v > 400) { showAlert("Couldn't save", "Enter your weight as a number in kg, e.g. 52.5"); return; }
+  const wl = loadWeightLog();
+  wl[dateKey()] = Math.round(v * 10) / 10;
+  saveWeightLog();
+  render();
+}
+function weightStats() {
+  const wl = loadWeightLog();
+  const keys = Object.keys(wl).filter((k) => typeof wl[k] === "number").sort();
+  if (!keys.length) return null;
+  const now = Date.now();
+  const daysAgo = (k) => Math.floor((now - new Date(k + "T12:00:00").getTime()) / 86400000 + 0.5);
+  let cur = { s: 0, n: 0 }, prev = { s: 0, n: 0 };
+  keys.forEach((k) => {
+    const d = daysAgo(k);
+    if (d >= 0 && d < 7) { cur.s += wl[k]; cur.n++; }
+    else if (d >= 7 && d < 14) { prev.s += wl[k]; prev.n++; }
+  });
+  const latestKey = keys[keys.length - 1];
+  return {
+    latest: wl[latestKey],
+    latestKey,
+    avg7: cur.n ? cur.s / cur.n : null,
+    rate: cur.n >= 2 && prev.n >= 1 ? cur.s / cur.n - prev.s / prev.n : null, // kg change vs the previous week
+    series: keys.slice(-30).map((k) => wl[k]),
+  };
+}
+function sparklineSvg(series) {
+  if (!series || series.length < 2) return "";
+  const min = Math.min(...series), max = Math.max(...series);
+  const span = (max - min) || 1;
+  const w = 280, h = 36, pad = 3;
+  const pts = series.map((v, i) => `${((i / (series.length - 1)) * w).toFixed(1)},${(h - pad - ((v - min) / span) * (h - 2 * pad)).toFixed(1)}`).join(" ");
+  return `<div class="sparkWrap"><svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#e8a23a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><div class="statSub">${min.toFixed(1)} – ${max.toFixed(1)} kg · last ${series.length} entries</div></div>`;
+}
+function weightCardHtml() {
+  const st = weightStats();
+  let inner;
+  if (!st) {
+    inner = `<div class="statSub">No entries yet. Weigh in at the same point in your day (e.g. right after waking) — the weekly average is the number that matters, not any single reading.</div>`;
+  } else {
+    let trend;
+    if (st.rate === null) trend = `<span class="trendFlat" style="font-weight:400;font-size:11.5px">log a few more days for a trend</span>`;
+    else {
+      const r = st.rate;
+      const cls = r > 0.05 ? "trendUp" : r < -0.05 ? "trendDown" : "trendFlat";
+      trend = `<span class="${cls}">${r > 0 ? "+" : ""}${r.toFixed(2)} kg/wk</span>`;
+    }
+    inner = `<div class="statTopRow"><span class="statBig">${st.latest.toFixed(1)} kg</span>${trend}</div>
+      <div class="statSub">last logged ${st.latestKey === dateKey() ? "today" : niceDay(st.latestKey)}${st.avg7 != null ? ` · 7-day avg ${st.avg7.toFixed(1)} kg` : ""}</div>
+      ${sparklineSvg(st.series)}`;
+  }
+  const hasToday = loadWeightLog()[dateKey()] != null;
+  return `<div class="sectionLabel">Body weight</div><div class="statCard">${inner}<button class="smallBtn" style="width:100%;margin-top:10px" data-action="log-weight">${hasToday ? "Update today's weight" : "Log today's weight"}</button></div>`;
+}
+
+// ---------- Macro history (the per-day logs were always saved — now they're shown) ----------
+function historyHtml() {
+  const rows = [];
+  let sum7 = { k: 0, p: 0, n: 0 }, sum30 = { k: 0, p: 0, n: 0 };
+  for (let i = 0; i < 30; i++) {
+    const key = nutritionDayKey(i);
+    const log = loadFoodLog(key);
+    const has = log.length > 0;
+    if (has) {
+      const t = computeTotals(log);
+      sum30.k += t.kcal; sum30.p += t.protein; sum30.n++;
+      if (i < 7) { sum7.k += t.kcal; sum7.p += t.protein; sum7.n++; }
+      if (i < 7) rows.push(`<div class="histRow ${i === 0 ? "today" : ""}"><span class="d">${i === 0 ? "Today" : niceDay(key)}</span><span>${Math.round(t.kcal)} kcal · P ${Math.round(t.protein)}</span></div>`);
+    } else if (i < 7) {
+      rows.push(`<div class="histRow ${i === 0 ? "today" : ""}"><span class="d">${i === 0 ? "Today" : niceDay(key)}</span><span style="color:#555">—</span></div>`);
+    }
+  }
+  const avg = (s) => s.n ? `${Math.round(s.k / s.n)} kcal · P ${Math.round(s.p / s.n)}` : "—";
+  return `<div class="sectionLabel">Last 7 days</div><div class="statCard">${rows.join("")}
+    <div class="histAvg">7-day avg (${sum7.n} logged): <b>${avg(sum7)}</b><br/>30-day avg (${sum30.n} logged): <b>${avg(sum30)}</b></div>
+  </div>`;
+}
+
+function quickAddChipsHtml(db) {
+  const recent = Object.values(db).filter((p) => p && p.lastUsed).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 6);
+  if (!recent.length) return "";
+  return `<div class="chipRow">${recent.map((p) => `<button class="chip" data-action="quick-add" data-key="${escapeHtml(p.key)}">${escapeHtml(p.name.length > 26 ? p.name.slice(0, 25) + "…" : p.name)}</button>`).join("")}</div>`;
+}
+
+function macroCardHtml(val, label, target) {
+  const hit = target != null && target > 0 && val >= target;
+  return `<div class="macroCard"><div class="macroCardVal${hit ? " hit" : ""}">${val}</div><div class="macroCardLabel">${label}</div>${target ? `<div class="macroCardTarget">/ ${target}</div>` : ""}</div>`;
+}
+
+function searchResultsHtml() {
+  const db = loadFoodDB();
+  const q = searchQuery.toLowerCase();
+  const results = Object.values(db).filter((p) => !q || p.name.toLowerCase().includes(q) || (p.brand || "").toLowerCase().includes(q)).slice(0, 40);
+  return results.length
+    ? results.map((p) => `<div class="searchResultItem"><div><div class="searchResultName">${escapeHtml(p.name)}</div><div class="searchResultMeta">${escapeHtml(p.brand || "")} · ${p.kcal} kcal /100g</div></div><div class="searchResultBtns"><button class="tinyBtn" data-action="select-food" data-key="${escapeHtml(p.key)}">Add</button><button class="tinyBtn" data-action="edit-food" data-key="${escapeHtml(p.key)}">Edit</button></div></div>`).join("")
+    : `<div class="emptyNote">No saved foods yet — scan or add one manually first.</div>`;
+}
+
+function targetsModalHtml() {
+  const t = macroTargets;
+  return `<div class="sheet" data-action="modal-backdrop"><div class="sheetInner"><button class="sheetClose" data-action="modal-close">✕</button>
+    <div class="sheetTitle">Daily targets</div>
+    <div class="formRow">
+      <div class="formField"><label class="formLabel">Kcal target</label><input class="formInput" id="tg_kcal" type="number" value="${t.kcal ?? ""}" placeholder="e.g. 2027" /></div>
+      <div class="formField"><label class="formLabel">Protein target (g)</label><input class="formInput" id="tg_protein" type="number" value="${t.protein ?? ""}" placeholder="optional" /></div>
+    </div>
+    <div class="formField"><label class="formLabel">Nutrition day rolls over at</label>
+      <select class="formInput" id="tg_cutoff">
+        <option value="0" ${!t.cutoff ? "selected" : ""}>Midnight (standard)</option>
+        <option value="4" ${t.cutoff === 4 ? "selected" : ""}>04:00</option>
+        <option value="12" ${t.cutoff === 12 ? "selected" : ""}>12:00 — noon (fits night shifts)</option>
+      </select>
+    </div>
+    <div class="formNote">On nights, eating runs past midnight, so a midnight rollover splits one shift's food across two dates. A noon rollover keeps everything from one wake-to-sleep cycle on a single day's total. Changing this only affects how food is grouped from now on — nothing already logged moves.</div>
+    <button class="formSaveBtn" data-action="targets-save">Save</button>
+  </div></div>`;
+}
+function saveTargetsFromForm() {
+  const k = parseFloat(document.getElementById("tg_kcal")?.value);
+  const p = parseFloat(document.getElementById("tg_protein")?.value);
+  const c = parseInt(document.getElementById("tg_cutoff")?.value, 10);
+  macroTargets = {
+    kcal: isNaN(k) || k <= 0 ? null : Math.round(k),
+    protein: isNaN(p) || p <= 0 ? null : Math.round(p),
+    cutoff: [0, 4, 12].includes(c) ? c : 0,
+  };
+  saveTargets();
+  closeModal();
+}
+
+function macrosHTML() {
+  const dk = foodDateKey();
+  const log = loadFoodLog(dk);
+  const totals = computeTotals(log);
+  const db = loadFoodDB();
+
+  let modalHtml = "";
+  if (macroModal === "options") {
+    modalHtml = `<div class="sheet" data-action="modal-backdrop"><div class="sheetInner"><button class="sheetClose" data-action="modal-close">✕</button><div class="sheetTitle">Add food</div><button class="sheetOption" data-action="opt-scan">📷 Scan barcode</button><button class="sheetOption" data-action="opt-search">🔎 Search my foods</button><button class="sheetOption" data-action="opt-manual">✎ Manual entry</button></div></div>`;
+  } else if (macroModal === "manual") {
+    const f = manualForm;
+    modalHtml = `<div class="sheet" data-action="modal-backdrop"><div class="sheetInner"><button class="sheetClose" data-action="modal-close">✕</button>
+      <div class="sheetTitle">${f.editingExisting ? "Edit food macros" : "Manual entry"}</div>
+      ${f.barcode && !f.editingExisting ? `<div class="formNote">Barcode ${escapeHtml(f.barcode)} wasn't found online — enter it once and it's remembered for next scan.</div>` : ""}
+      <div class="formField"><label class="formLabel">Name</label><input class="formInput" id="mf_name" value="${escapeHtml(f.name)}" placeholder="e.g. Tesco Chicken Tikka Wrap" /></div>
+      <div class="formField"><label class="formLabel">Brand (optional)</label><input class="formInput" id="mf_brand" value="${escapeHtml(f.brand)}" /></div>
+      <div class="formRow"><div class="formField"><label class="formLabel">Kcal /100g</label><input class="formInput" id="mf_kcal" type="number" value="${escapeHtml(f.kcal)}" /></div><div class="formField"><label class="formLabel">Protein /100g</label><input class="formInput" id="mf_protein" type="number" value="${escapeHtml(f.protein)}" /></div></div>
+      <div class="formRow"><div class="formField"><label class="formLabel">Carbs /100g</label><input class="formInput" id="mf_carbs" type="number" value="${escapeHtml(f.carbs)}" /></div><div class="formField"><label class="formLabel">Fat /100g</label><input class="formInput" id="mf_fat" type="number" value="${escapeHtml(f.fat)}" /></div></div>
+      ${!f.editingExisting ? `<div class="formField"><label class="formLabel">Grams eaten now</label><input class="formInput" id="mf_grams" type="number" value="${escapeHtml(f.grams)}" /></div>` : ""}
+      <button class="formSaveBtn" data-action="mf-save">${f.editingExisting ? "Save changes" : "Save & log"}</button>
+    </div></div>`;
+  } else if (macroModal === "search") {
+    modalHtml = `<div class="sheet" data-action="modal-backdrop"><div class="sheetInner"><button class="sheetClose" data-action="modal-close">✕</button>
+      <div class="sheetTitle">Search my foods</div>
+      <input class="formInput" data-input="search" placeholder="Search by name or brand" value="${escapeHtml(searchQuery)}" />
+      <div class="searchResults" id="searchResults">${searchResultsHtml()}</div>
+    </div></div>`;
+  } else if (macroModal === "confirmLog" && confirmProduct) {
+    const p = confirmProduct;
+    const factor = (parseFloat(confirmGrams) || 0) / 100;
+    modalHtml = `<div class="sheet" data-action="modal-backdrop"><div class="sheetInner"><button class="sheetClose" data-action="modal-close">✕</button>
+      <div class="sheetTitle">Log food</div>
+      <div class="foundCard"><div class="foundName">${escapeHtml(p.name)}</div><div class="foundBrand">${escapeHtml(p.brand || "")}${p.source === "off" ? " · Open Food Facts" : p.source === "off-corrected" ? " · corrected by you" : " · manual"}</div>
+        <div class="foundMacroGrid"><div><div class="v">${p.kcal}</div><div class="l">kcal/100g</div></div><div><div class="v">${p.protein}</div><div class="l">protein</div></div><div><div class="v">${p.carbs}</div><div class="l">carbs</div></div><div><div class="v">${p.fat}</div><div class="l">fat</div></div></div>
+      </div>
+      <div class="formField"><label class="formLabel">Grams eaten</label><input class="formInput" id="cl_grams" type="number" value="${escapeHtml(confirmGrams)}" /></div>
+      <div class="liveTotal">This entry: <b>${Math.round((p.kcal || 0) * factor)} kcal</b> · P ${round1(p.protein * factor)}g · C ${round1(p.carbs * factor)}g · F ${round1(p.fat * factor)}g</div>
+      <button class="formSaveBtn" data-action="cl-save">Add to log</button>
+      <button class="smallBtn" style="width:100%;margin-top:8px" data-action="cl-edit">Edit macros (outdated?)</button>
+    </div></div>`;
+  } else if (macroModal === "targets") {
+    modalHtml = targetsModalHtml();
+  }
+
+  let scannerHtml = "";
+  if (scanning) {
+    scannerHtml = `<div class="scanOverlay"><button class="scanClose" data-action="scan-close">✕</button>
+      ${scanUnsupported ? `<div class="scanFallback"><p>Barcode scanning isn't supported in this browser. Use manual entry instead — it'll be remembered for next time.</p><button class="startBtn" data-action="scan-fallback-manual">Enter manually</button></div>`
+        : scanError === "not-secure" ? `<div class="scanFallback"><p>Camera access needs this page loaded securely (https, or localhost) — opening the file directly (file://) blocks it in Chrome before it can even ask for permission. Host it online (like via Replit, same as before) or open it from that hosted link, then try again.</p><button class="startBtn" data-action="scan-fallback-manual">Enter manually for now</button></div>`
+        : scanError ? `<div class="scanFallback"><p>${escapeHtml(scanError)}</p><button class="startBtn" data-action="scan-retry">Try again</button><button class="smallBtn" style="margin-top:10px;width:100%" data-action="scan-fallback-manual">Enter manually instead</button></div>`
+        : `<video id="scanVideo" class="scanVideo" playsinline muted></video><div class="scanFrame"></div><div class="scanHint">Point at the barcode</div>`}
+    </div>`;
+  }
+
+  return `
+    <div class="eyebrow">MACROS</div>
+    <div class="headerRowInline">
+      <h1>${new Date(dk + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</h1>
+      <button class="tinyBtn" data-action="open-targets">🎯 Targets</button>
+    </div>
+    <div class="macroSummary">
+      ${macroCardHtml(Math.round(totals.kcal), "kcal", macroTargets.kcal)}
+      ${macroCardHtml(round1(totals.protein), "protein", macroTargets.protein)}
+      ${macroCardHtml(round1(totals.carbs), "carbs", null)}
+      ${macroCardHtml(round1(totals.fat), "fat", null)}
+    </div>
+    ${quickAddChipsHtml(db)}
+    <button class="addFoodBtn" data-action="add-food">+ Add food</button>
+    ${log.length ? log.slice().reverse().map((e) => `<div class="foodItem"><div><div class="foodItemName">${escapeHtml(e.name)}</div><div class="foodItemMacros">${e.grams}g · ${e.kcal} kcal · P${e.protein} C${e.carbs} F${e.fat}</div></div><button class="foodDelBtn" data-action="del-log" data-id="${escapeHtml(e.id)}">×</button></div>`).join("") : `<div class="emptyNote">Nothing logged yet today.</div>`}
+    ${weightCardHtml()}
+    ${historyHtml()}
+    <div class="exportRow">
+      <button class="smallBtn" data-action="export-data">Export data</button>
+      <button class="smallBtn" data-action="import-click">Import data</button>
+      <input type="file" id="importFile" data-change="import-file" accept="application/json" style="display:none" />
+    </div>
+    ${modalHtml}
+    ${scannerHtml}
+  `;
+}
+
+// ---------- Export / import ----------
 function exportData() {
-  const data = { exportedAt: new Date().toISOString(), foodDB: loadFoodDB(), customTimers, foodLogs: {}, routineProfiles: loadRoutineStore(), routineChecks: {} };
+  const data = { exportedAt: new Date().toISOString(), version: 9, foodDB: loadFoodDB(), customTimers, foodLogs: {}, routineProfiles: loadRoutineStore(), routineChecks: {}, weightLog: loadWeightLog(), macroTargets, repHistory, timerSoundMode: soundMode };
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -1403,23 +1702,56 @@ function exportData() {
   const a = document.createElement("a"); a.href = url; a.download = `routine-data-${dateKey()}.json`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
 }
+// Factored out of the FileReader callback so imports are validated in one
+// place (and testable). Each section is type-checked before it touches storage.
+function applyImportedData(data) {
+  if (!data || typeof data !== "object") throw new Error("bad file");
+  if (data.foodDB && typeof data.foodDB === "object") saveFoodDB(Object.assign(loadFoodDB(), data.foodDB));
+  if (data.foodLogs && typeof data.foodLogs === "object") {
+    Object.keys(data.foodLogs).forEach((k) => { if (k.startsWith("foodLog:") && Array.isArray(data.foodLogs[k])) localStorage.setItem(k, JSON.stringify(data.foodLogs[k])); });
+  }
+  if (data.routineChecks && typeof data.routineChecks === "object") {
+    Object.keys(data.routineChecks).forEach((k) => { if (k.startsWith("routine:") && data.routineChecks[k] && typeof data.routineChecks[k] === "object") localStorage.setItem(k, JSON.stringify(data.routineChecks[k])); });
+  }
+  if (data.routineProfiles && typeof data.routineProfiles === "object" && data.routineProfiles.profiles && typeof data.routineProfiles.profiles === "object") saveRoutineStore(data.routineProfiles);
+  if (Array.isArray(data.customTimers)) { customTimers = data.customTimers; saveCustomTimers(); }
+  if (data.weightLog && typeof data.weightLog === "object") {
+    const wl = loadWeightLog();
+    Object.keys(data.weightLog).forEach((k) => { if (typeof data.weightLog[k] === "number") wl[k] = data.weightLog[k]; });
+    saveWeightLog();
+  }
+  if (data.macroTargets && typeof data.macroTargets === "object") {
+    const t = data.macroTargets;
+    macroTargets = {
+      kcal: typeof t.kcal === "number" && t.kcal > 0 ? Math.round(t.kcal) : null,
+      protein: typeof t.protein === "number" && t.protein > 0 ? Math.round(t.protein) : null,
+      cutoff: [0, 4, 12].includes(t.cutoff) ? t.cutoff : 0,
+    };
+    saveTargets();
+  }
+  if (Array.isArray(data.repHistory)) {
+    const existingTs = new Set(repHistory.map((r) => r.ts));
+    data.repHistory.forEach((r) => {
+      if (r && typeof r === "object" && typeof r.reps === "number" && typeof r.ex === "string" && typeof r.d === "string" && !existingTs.has(r.ts)) repHistory.push(r);
+    });
+    repHistory.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    saveRepHistory();
+  }
+  if (["voice", "beep", "off"].includes(data.timerSoundMode)) { soundMode = data.timerSoundMode; try { localStorage.setItem("timerSoundMode", soundMode); } catch (e) {} }
+  loadChecked();
+}
 function importData(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const data = JSON.parse(reader.result);
-      if (data.foodDB) saveFoodDB(Object.assign(loadFoodDB(), data.foodDB));
-      if (data.foodLogs) Object.keys(data.foodLogs).forEach((k) => localStorage.setItem(k, JSON.stringify(data.foodLogs[k])));
-      if (data.routineChecks) Object.keys(data.routineChecks).forEach((k) => localStorage.setItem(k, JSON.stringify(data.routineChecks[k])));
-      if (data.routineProfiles) saveRoutineStore(data.routineProfiles);
-      if (data.customTimers) { customTimers = data.customTimers; saveCustomTimers(); }
-      loadChecked();
+      applyImportedData(JSON.parse(reader.result));
       showAlert("Import complete", "Your data has been loaded.");
     } catch (e) { showAlert("Couldn't import", "That file doesn't look like a valid export."); }
   };
   reader.readAsText(file);
 }
 
+// ---------- Barcode scanner ----------
 async function startScanner() {
   scanning = true; scanError = null; scanUnsupported = false;
   render();
@@ -1457,125 +1789,103 @@ async function startScanner() {
 function stopScanner() { scanLoopActive = false; scanning = false; if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; } }
 function closeScanner() { stopScanner(); render(); }
 
-function macrosHTML() {
-  const dk = dateKey();
-  const log = loadFoodLog(dk);
-  const totals = computeTotals(log);
-  const db = loadFoodDB();
-
-  let modalHtml = "";
-  if (macroModal === "options") {
-    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button><div class="sheetTitle">Add food</div><button class="sheetOption" id="opt_scan">📷 Scan barcode</button><button class="sheetOption" id="opt_search">🔎 Search my foods</button><button class="sheetOption" id="opt_manual">✎ Manual entry</button></div></div>`;
-  } else if (macroModal === "manual") {
-    const f = manualForm;
-    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button>
-      <div class="sheetTitle">${f.editingExisting ? "Edit food macros" : "Manual entry"}</div>
-      ${f.barcode && !f.editingExisting ? `<div class="formNote">Barcode ${escapeHtml(f.barcode)} wasn't found online — enter it once and it's remembered for next scan.</div>` : ""}
-      <div class="formField"><label class="formLabel">Name</label><input class="formInput" id="mf_name" value="${escapeHtml(f.name)}" placeholder="e.g. Tesco Chicken Tikka Wrap" /></div>
-      <div class="formField"><label class="formLabel">Brand (optional)</label><input class="formInput" id="mf_brand" value="${escapeHtml(f.brand)}" /></div>
-      <div class="formRow"><div class="formField"><label class="formLabel">Kcal /100g</label><input class="formInput" id="mf_kcal" type="number" value="${escapeHtml(f.kcal)}" /></div><div class="formField"><label class="formLabel">Protein /100g</label><input class="formInput" id="mf_protein" type="number" value="${escapeHtml(f.protein)}" /></div></div>
-      <div class="formRow"><div class="formField"><label class="formLabel">Carbs /100g</label><input class="formInput" id="mf_carbs" type="number" value="${escapeHtml(f.carbs)}" /></div><div class="formField"><label class="formLabel">Fat /100g</label><input class="formInput" id="mf_fat" type="number" value="${escapeHtml(f.fat)}" /></div></div>
-      ${!f.editingExisting ? `<div class="formField"><label class="formLabel">Grams eaten now</label><input class="formInput" id="mf_grams" type="number" value="${escapeHtml(f.grams)}" /></div>` : ""}
-      <button class="formSaveBtn" id="mf_save">${f.editingExisting ? "Save changes" : "Save & log"}</button>
-    </div></div>`;
-  } else if (macroModal === "search") {
-    const q = searchQuery.toLowerCase();
-    const results = Object.values(db).filter((p) => !q || p.name.toLowerCase().includes(q) || (p.brand || "").toLowerCase().includes(q)).slice(0, 40);
-    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button>
-      <div class="sheetTitle">Search my foods</div>
-      <input class="formInput" id="searchInput" placeholder="Search by name or brand" value="${escapeHtml(searchQuery)}" />
-      <div class="searchResults">${results.length ? results.map((p) => `<div class="searchResultItem"><div><div class="searchResultName">${escapeHtml(p.name)}</div><div class="searchResultMeta">${escapeHtml(p.brand || "")} · ${p.kcal} kcal /100g</div></div><div class="searchResultBtns"><button class="tinyBtn" data-select-food="${escapeHtml(p.key)}">Add</button><button class="tinyBtn" data-edit-food="${escapeHtml(p.key)}">Edit</button></div></div>`).join("") : `<div class="emptyNote">No saved foods yet — scan or add one manually first.</div>`}</div>
-    </div></div>`;
-  } else if (macroModal === "confirmLog" && confirmProduct) {
-    const p = confirmProduct;
-    const factor = (parseFloat(confirmGrams) || 0) / 100;
-    modalHtml = `<div class="sheet" id="modalBackdrop"><div class="sheetInner"><button class="sheetClose" id="sheetCloseBtn">✕</button>
-      <div class="sheetTitle">Log food</div>
-      <div class="foundCard"><div class="foundName">${escapeHtml(p.name)}</div><div class="foundBrand">${escapeHtml(p.brand || "")}${p.source === "off" ? " · Open Food Facts" : p.source === "off-corrected" ? " · corrected by you" : " · manual"}</div>
-        <div class="foundMacroGrid"><div><div class="v">${p.kcal}</div><div class="l">kcal/100g</div></div><div><div class="v">${p.protein}</div><div class="l">protein</div></div><div><div class="v">${p.carbs}</div><div class="l">carbs</div></div><div><div class="v">${p.fat}</div><div class="l">fat</div></div></div>
-      </div>
-      <div class="formField"><label class="formLabel">Grams eaten</label><input class="formInput" id="cl_grams" type="number" value="${escapeHtml(confirmGrams)}" /></div>
-      <div class="liveTotal">This entry: <b>${Math.round(p.kcal * factor)} kcal</b> · P ${round1(p.protein * factor)}g · C ${round1(p.carbs * factor)}g · F ${round1(p.fat * factor)}g</div>
-      <button class="formSaveBtn" id="cl_save">Add to log</button>
-      <button class="smallBtn" style="width:100%;margin-top:8px" id="cl_edit">Edit macros (outdated?)</button>
-    </div></div>`;
-  }
-
-  let scannerHtml = "";
-  if (scanning) {
-    scannerHtml = `<div class="scanOverlay"><button class="scanClose" id="scanCloseBtn">✕</button>
-      ${scanUnsupported ? `<div class="scanFallback"><p>Barcode scanning isn't supported in this browser. Use manual entry instead — it'll be remembered for next time.</p><button class="startBtn" id="scanFallbackManual">Enter manually</button></div>`
-        : scanError === "not-secure" ? `<div class="scanFallback"><p>Camera access needs this page loaded securely (https, or localhost) — opening the file directly (file://) blocks it in Chrome before it can even ask for permission. Host it online (like via Replit, same as before) or open it from that hosted link, then try again.</p><button class="startBtn" id="scanFallbackManual2">Enter manually for now</button></div>`
-        : scanError ? `<div class="scanFallback"><p>${escapeHtml(scanError)}</p><button class="startBtn" id="scanRetryBtn">Try again</button><button class="smallBtn" style="margin-top:10px;width:100%" id="scanFallbackManual2">Enter manually instead</button></div>`
-        : `<video id="scanVideo" class="scanVideo" playsinline muted></video><div class="scanFrame"></div><div class="scanHint">Point at the barcode</div>`}
-    </div>`;
-  }
-
-  return `
-    <div class="eyebrow">MACROS</div>
-    <h1 style="margin-bottom:16px">${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</h1>
-    <div class="macroSummary">
-      <div class="macroCard"><div class="macroCardVal">${Math.round(totals.kcal)}</div><div class="macroCardLabel">kcal</div></div>
-      <div class="macroCard"><div class="macroCardVal">${round1(totals.protein)}</div><div class="macroCardLabel">protein</div></div>
-      <div class="macroCard"><div class="macroCardVal">${round1(totals.carbs)}</div><div class="macroCardLabel">carbs</div></div>
-      <div class="macroCard"><div class="macroCardVal">${round1(totals.fat)}</div><div class="macroCardLabel">fat</div></div>
-    </div>
-    <button class="addFoodBtn" id="addFoodBtn">+ Add food</button>
-    ${log.length ? log.slice().reverse().map((e) => `<div class="foodItem"><div><div class="foodItemName">${escapeHtml(e.name)}</div><div class="foodItemMacros">${e.grams}g · ${e.kcal} kcal · P${e.protein} C${e.carbs} F${e.fat}</div></div><button class="foodDelBtn" data-del-log="${e.id}">×</button></div>`).join("") : `<div class="emptyNote">Nothing logged yet today.</div>`}
-    <div class="exportRow">
-      <button class="smallBtn" id="exportBtn">Export data</button>
-      <button class="smallBtn" id="importBtn">Import data</button>
-      <input type="file" id="importFile" accept="application/json" style="display:none" />
-    </div>
-    ${modalHtml}
-    ${scannerHtml}
-  `;
-}
-
-function wireMacrosEvents() {
-  const addBtn = document.getElementById("addFoodBtn"); if (addBtn) addBtn.addEventListener("click", openAddFoodSheet);
-  document.querySelectorAll("[data-del-log]").forEach((b) => b.addEventListener("click", () => deleteLogEntry(b.dataset.delLog)));
-  const exportBtn = document.getElementById("exportBtn"); if (exportBtn) exportBtn.addEventListener("click", exportData);
-  const importBtn = document.getElementById("importBtn"); const importFile = document.getElementById("importFile");
-  if (importBtn && importFile) { importBtn.addEventListener("click", () => importFile.click()); importFile.addEventListener("change", (e) => { if (e.target.files[0]) importData(e.target.files[0]); }); }
-
-  const backdrop = document.getElementById("modalBackdrop");
-  const closeBtn = document.getElementById("sheetCloseBtn"); if (closeBtn) closeBtn.addEventListener("click", closeModal);
-  if (backdrop) backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
-
-  const optScan = document.getElementById("opt_scan"); if (optScan) optScan.addEventListener("click", () => { macroModal = null; startScanner(); });
-  const optSearch = document.getElementById("opt_search"); if (optSearch) optSearch.addEventListener("click", openSearch);
-  const optManual = document.getElementById("opt_manual"); if (optManual) optManual.addEventListener("click", () => openManualEntry(null));
-
-  const mfSave = document.getElementById("mf_save"); if (mfSave) mfSave.addEventListener("click", saveManualForm);
-
-  const searchInput = document.getElementById("searchInput");
-  if (searchInput) {
-    searchInput.addEventListener("input", (e) => {
-      const pos = e.target.selectionStart;
-      searchQuery = e.target.value;
-      render();
-      const el = document.getElementById("searchInput");
-      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
-    });
-  }
-  document.querySelectorAll("[data-select-food]").forEach((b) => b.addEventListener("click", () => { const p = loadFoodDB()[b.dataset.selectFood]; if (p) openConfirm(p); }));
-  document.querySelectorAll("[data-edit-food]").forEach((b) => b.addEventListener("click", () => editFoodEntry(b.dataset.editFood)));
-
-  const clSave = document.getElementById("cl_save"); if (clSave) clSave.addEventListener("click", confirmLogSubmit);
-  const clEdit = document.getElementById("cl_edit");
-  if (clEdit) clEdit.addEventListener("click", () => openManualEntry({ barcode: confirmProduct.barcode || "", name: confirmProduct.name, brand: confirmProduct.brand || "", kcal: String(confirmProduct.kcal), protein: String(confirmProduct.protein), carbs: String(confirmProduct.carbs), fat: String(confirmProduct.fat), editingExisting: true, existingKey: confirmProduct.key }));
-
-  const scanCloseBtn = document.getElementById("scanCloseBtn"); if (scanCloseBtn) scanCloseBtn.addEventListener("click", closeScanner);
-  const fb1 = document.getElementById("scanFallbackManual"); if (fb1) fb1.addEventListener("click", () => { stopScanner(); openManualEntry(null); });
-  const fb2 = document.getElementById("scanFallbackManual2"); if (fb2) fb2.addEventListener("click", () => { stopScanner(); openManualEntry(null); });
-  const retryBtn = document.getElementById("scanRetryBtn"); if (retryBtn) retryBtn.addEventListener("click", startScanner);
-}
+// ---------- Single delegated event system ----------
+// One permanent listener per event type on #app replaces every wire*Events()
+// pass from v8: nothing to re-attach after a render, nothing to forget.
+// closest("[data-action]") means the innermost actionable element wins, so
+// buttons inside tappable rows work without any stopPropagation juggling.
+// Backdrop handlers check e.target === el so taps inside the sheet don't close it.
+const ACTIONS = {
+  "nav-tab": (el) => setTab(el.dataset.tab),
+  // Routine
+  "select-day": (el) => selectDay(el.dataset.day),
+  "toggle-check": (el) => toggle(Number(el.dataset.idx)),
+  "toggle-expand": (el) => toggleExpand(el.dataset.key),
+  "reset-day": () => resetDay(),
+  "edit-toggle": () => { editMode = !editMode; render(); },
+  "add-item": () => openAddItemForm(),
+  "edit-item": (el) => openEditItemForm(Number(el.dataset.idx)),
+  "delete-item": (el) => deleteItemConfirm(Number(el.dataset.idx)),
+  "open-manage": () => { manageSheetOpen = true; render(); },
+  "item-form-close": () => closeItemForm(),
+  "item-form-backdrop": (el, e) => { if (e.target === el) closeItemForm(); },
+  "item-form-save": () => saveItemForm(),
+  "item-form-delete": () => { const idx = itemFormDraft.index; closeItemForm(); deleteItemConfirm(idx); },
+  "manage-close": () => { manageSheetOpen = false; aiPanelOpen = false; render(); },
+  "manage-backdrop": (el, e) => { if (e.target === el) { manageSheetOpen = false; aiPanelOpen = false; render(); } },
+  "switch-profile": (el) => { switchProfile(el.dataset.name); manageSheetOpen = false; render(); },
+  "new-blank": () => showPrompt("Name for the new blank routine:", "My Routine", (name) => { if (name && name.trim()) { createBlankProfile(name.trim()); manageSheetOpen = false; } }),
+  "save-as": () => showPrompt("Save current routine as:", loadRoutineStore().activeProfile + " copy", (name) => { if (name && name.trim()) { saveAsNewProfile(name.trim()); manageSheetOpen = false; } }),
+  "restore-original": () => showConfirm("Restore Ken's original routine?", "This won't affect your other saved routines.", () => { restoreOriginal(); manageSheetOpen = false; }),
+  "delete-profile": () => showConfirm("Delete the currently active routine?", "This can't be undone.", () => { deleteActiveProfile(); manageSheetOpen = false; }, true),
+  "ai-toggle": () => { aiPanelOpen = !aiPanelOpen; render(); },
+  "copy-prompt": (el) => {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(AI_PROMPT_TEMPLATE).then(() => { el.textContent = "Copied!"; setTimeout(() => { const b = document.getElementById("copyPromptBtn"); if (b) b.textContent = "Copy prompt"; }, 1500); }).catch(() => { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); });
+    } else { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); }
+  },
+  "import-ai": () => importAiRoutine(),
+  "reset-all": () => showConfirm("Reset ALL app data?", "This clears every routine, your food log, weight log, rep history and custom timers saved in this browser. This can't be undone.", () => { try { localStorage.clear(); } catch (e) {} location.reload(); }, true),
+  // Dialogs
+  "prompt-ok": () => { const inp = document.getElementById("promptInput"); const val = inp ? inp.value : ""; const cb = promptModal && promptModal.onConfirm; promptModal = null; if (cb) cb(val); render(); },
+  "prompt-cancel": () => { promptModal = null; render(); },
+  "confirm-ok": () => { const cb = confirmModal && confirmModal.onConfirm; confirmModal = null; if (cb) cb(); render(); },
+  "confirm-cancel": () => { confirmModal = null; render(); },
+  // Timer
+  "timer-day": (el) => selectTimerDay(el.dataset.day),
+  "timer-item": (el) => { const items = getTimerableItemsForDay(timerSelectedDay); const it = items[Number(el.dataset.idx)]; if (it) selectTimerItem(it); },
+  "run-custom": (el) => { const ct = customTimers[Number(el.dataset.idx)]; if (ct) startCustomTimer(ct); },
+  "new-custom-toggle": () => { showCustomForm = !showCustomForm; render(); },
+  "save-custom": () => saveCustomFromForm(),
+  "back-preview": () => backFromPreview(),
+  "start-preview": () => startPreviewTimer(),
+  "sound-toggle": () => cycleSoundMode(),
+  "pause-resume": () => pauseResumeTimer(),
+  "skip-phase": () => skipPhase(),
+  "stop-timer": () => stopTimer(),
+  "rep-tap": () => tapRep(),
+  "timer-done": () => finishDone(),
+  // Macros
+  "add-food": () => openAddFoodSheet(),
+  "open-targets": () => { macroModal = "targets"; render(); },
+  "targets-save": () => saveTargetsFromForm(),
+  "log-weight": () => {
+    const wl = loadWeightLog();
+    const existing = wl[dateKey()];
+    showPrompt("Body weight (kg):", existing != null ? String(existing) : "", (v) => { if (v != null && String(v).trim() !== "") saveWeightValue(v); });
+  },
+  "quick-add": (el) => { const p = loadFoodDB()[el.dataset.key]; if (p) openConfirm(p); },
+  "del-log": (el) => deleteLogEntry(el.dataset.id),
+  "export-data": () => exportData(),
+  "import-click": () => { const f = document.getElementById("importFile"); if (f) f.click(); },
+  "modal-close": () => closeModal(),
+  "modal-backdrop": (el, e) => { if (e.target === el) closeModal(); },
+  "opt-scan": () => { macroModal = null; startScanner(); },
+  "opt-search": () => openSearch(),
+  "opt-manual": () => openManualEntry(null),
+  "mf-save": () => saveManualForm(),
+  "select-food": (el) => { const p = loadFoodDB()[el.dataset.key]; if (p) openConfirm(p); },
+  "edit-food": (el) => editFoodEntry(el.dataset.key),
+  "cl-save": () => confirmLogSubmit(),
+  "cl-edit": () => {
+    const p = confirmProduct; if (!p) return;
+    openManualEntry({ barcode: p.barcode || "", name: p.name, brand: p.brand || "", kcal: String(p.kcal ?? ""), protein: String(p.protein ?? ""), carbs: String(p.carbs ?? ""), fat: String(p.fat ?? ""), editingExisting: true, existingKey: p.key, fromConfirm: true });
+  },
+  "scan-close": () => closeScanner(),
+  "scan-fallback-manual": () => { stopScanner(); openManualEntry(null); },
+  "scan-retry": () => startScanner(),
+};
+const INPUTS = {
+  // Typing in search only re-renders the results list — the input itself is
+  // never rebuilt, so focus and the caret stay put (no more restore hack).
+  "search": (el) => { searchQuery = el.value; const box = document.getElementById("searchResults"); if (box) box.innerHTML = searchResultsHtml(); },
+  "ai-paste": (el) => { aiPasteText = el.value; },
+};
+const CHANGES = {
+  "import-file": (el) => { if (el.files && el.files[0]) { importData(el.files[0]); el.value = ""; } },
+};
 
 // ---------- Shell / nav ----------
-// Switching tabs no longer interrupts a running timer (and no more native
-// confirm(), which was unreliable in standalone mode). The Timer tab shows a
-// pulsing dot while a workout is live in the background.
 function setTab(t) {
   if (activeTab === "macros" && scanning) stopScanner();
   activeTab = t;
@@ -1595,32 +1905,54 @@ function render() {
   document.getElementById("app").innerHTML = `
     <div class="page">${body}</div>
     <div class="bottomNav">
-      <button class="navBtn ${activeTab === "routine" ? "active" : ""}" data-tab="routine"><span class="navDot"></span>Routine</button>
-      <button class="navBtn ${activeTab === "timer" ? "active" : ""}" data-tab="timer"><span class="navDot"></span>Timer${timerLive}</button>
-      <button class="navBtn ${activeTab === "macros" ? "active" : ""}" data-tab="macros"><span class="navDot"></span>Macros</button>
+      <button class="navBtn ${activeTab === "routine" ? "active" : ""}" data-action="nav-tab" data-tab="routine"><span class="navDot"></span>Routine</button>
+      <button class="navBtn ${activeTab === "timer" ? "active" : ""}" data-action="nav-tab" data-tab="timer"><span class="navDot"></span>Timer${timerLive}</button>
+      <button class="navBtn ${activeTab === "macros" ? "active" : ""}" data-action="nav-tab" data-tab="macros"><span class="navDot"></span>Macros</button>
     </div>
     ${promptModal ? promptModalHtml() : ""}
     ${confirmModal ? confirmModalHtml() : ""}
   `;
-  document.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => setTab(btn.dataset.tab)));
 
-  if (activeTab === "routine") wireRoutineEvents();
-  else if (activeTab === "timer") wireTimerEvents();
-  else wireMacrosEvents();
-  wireGlobalModals();
+  // Focus the prompt input when a prompt dialog has just been rendered.
+  if (promptModal) { const inp = document.getElementById("promptInput"); if (inp) setTimeout(() => inp.focus(), 0); }
 }
 
+// ---------- Boot ----------
+loadTargets();
+loadRepHistory();
 loadChecked();
 loadCustomTimers();
+
+const appEl = document.getElementById("app");
+appEl.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (!el || !appEl.contains(el)) return;
+  const fn = ACTIONS[el.dataset.action];
+  if (fn) fn(el, e);
+});
+appEl.addEventListener("input", (e) => {
+  const el = e.target.closest("[data-input]");
+  if (!el) return;
+  const fn = INPUTS[el.dataset.input];
+  if (fn) fn(el, e);
+});
+appEl.addEventListener("change", (e) => {
+  const el = e.target.closest("[data-change]");
+  if (!el) return;
+  const fn = CHANGES[el.dataset.change];
+  if (fn) fn(el, e);
+});
+appEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target && e.target.id === "promptInput") { e.preventDefault(); ACTIONS["prompt-ok"](e.target, e); }
+});
+
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && timerQueue && !timerFinished && timerRunning) requestWakeLock();
+  if (document.visibilityState === "visible" && timerQueue && !timerFinished && timerRunning) {
+    requestWakeLock();
+    tickTimer(); // catch up instantly instead of waiting for the next interval
+  }
 });
 render();
-</script>
-<script>
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
-}
 </script>
 </body>
 </html>
