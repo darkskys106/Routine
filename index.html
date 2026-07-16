@@ -132,6 +132,26 @@
   .doneScreen { text-align: center; padding-top: 60px; }
   .doneScreen .big { font-size: 40px; margin-bottom: 10px; }
 
+  /* Water / Routine schedule timers */
+  .schedBigNumber { font-size: 54px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 4px 0 2px; transition: color .15s; }
+  .schedBigNumber.endingSoon { color: #e8a23a; }
+  .schedNextTitle { font-size: 17px; font-weight: 700; margin-top: 4px; line-height: 1.3; }
+  .schedNextAt { font-size: 12px; color: #a59b8a; margin: 3px 0 8px; }
+  .schedMeta { font-size: 12px; color: #a59b8a; margin: 6px 0 12px; line-height: 1.5; }
+  .schedList { margin-top: 16px; text-align: left; }
+  .schedRow { display: flex; gap: 8px; font-size: 12.5px; color: #999; padding: 5px 0; border-bottom: 1px solid #222; align-items: flex-start; }
+  .schedRow:last-of-type { border-bottom: none; }
+  .schedRow .m { flex: 0 0 12px; }
+  .schedRow .t { flex: 0 0 42px; color: #777; font-variant-numeric: tabular-nums; }
+  .schedRow .ttl { flex: 1; line-height: 1.4; }
+  .schedRow.done { color: #666; }
+  .schedRow.done .ttl { text-decoration: line-through; }
+  .schedRow.missed { color: #8a5555; }
+  .schedRow.next { color: #e8a23a; font-weight: 700; }
+  .schedRow.next .t { color: #e8a23a; }
+  .schedRow.past { color: #555; }
+  .schedNote { font-size: 11.5px; color: #777; line-height: 1.55; margin-top: 14px; }
+
   /* Macros */
   .macroSummary { display: flex; gap: 8px; margin-bottom: 16px; }
   .macroCard { flex: 1; background: #1e1e1e; border: 1px solid #2a2a2a; border-radius: 10px; padding: 10px 4px; text-align: center; }
@@ -226,6 +246,20 @@
 <div id="app"></div>
 
 <script>
+// =========================================================================
+// v10 — two new schedule-timer tabs:
+//  · WATER: every water time in the day's routine becomes ONE long
+//    wall-clock timer — it counts down to each cup in turn and says it
+//    out loud ("Drink 1 cup water") the moment the time arrives.
+//  · R. TIMER: the same engine pointed at the ENTIRE routine — every item
+//    (meals, water, workouts, study, markers) is spoken at its set time.
+//  · Shared engine: items become absolute timestamps (a 00:30 that follows
+//    a 22:00 correctly lands on the next calendar morning), 1s wall-clock
+//    tick, wake lock held while running, catch-up on return — anything
+//    missed while the screen was off is announced when you come back.
+//  · Start mid-shift and already-passed times are skipped, not spoken.
+//  · Wake lock is now reference-counted across the workout timer and both
+//    schedules, so one finishing no longer kills the screen for the others.
 // =========================================================================
 // v9 — architecture + tracking update:
 //  · One delegated event system on #app replaces all per-render rewiring
@@ -1222,7 +1256,7 @@ function finishWorkout() {
   clearInterval(timerIntervalId);
   timerIntervalId = null;
   timerRunning = false; timerFinished = true;
-  releaseWakeLock();
+  releaseWakeLockIfIdle(); // a water/routine schedule may still be holding the screen
   cueDone(); vibrate([200, 100, 200, 100, 200]); speak("Workout complete. Nice work.");
   if (activeTab === "timer") render();
 }
@@ -1258,7 +1292,7 @@ function stopTimer() {
   commitCurrentReps(); // sets done before stopping still count
   clearInterval(timerIntervalId);
   timerIntervalId = null;
-  releaseWakeLock();
+  releaseWakeLockIfIdle(); // a water/routine schedule may still be holding the screen
   try { speechSynthesis.cancel(); } catch (e) {}
   timerQueue = null; timerRunning = false; timerFinished = false; timerPreviewItem = null;
   render();
@@ -1382,6 +1416,228 @@ function timerHTML() {
       <button class="formSaveBtn" data-action="save-custom">Save timer</button>` : ""}
     ${recentRepsHtml()}
   `;
+}
+
+// ---------- Water & Routine schedule timers ----------
+// Both tabs share one engine. The day's items are turned into absolute
+// timestamps (walking forward a calendar day whenever the clock rolls past
+// midnight, so a Thursday shift's 00:30 lands on Friday morning), then a 1s
+// wall-clock tick announces each item out loud as its time arrives. The
+// wake lock keeps the screen — and therefore JS and speech — alive; if the
+// phone still sleeps, everything missed is caught up and announced the
+// moment the page is visible again.
+
+function makeSched(kind, tab, noun) {
+  return { kind, tab, noun, day: todayName(), queue: null, index: 0, running: false, finished: false, intervalId: null };
+}
+const waterSched = makeSched("water", "water", "water schedule");
+const rtSched = makeSched("rt", "routinetimer", "routine timer");
+
+function parseStartClock(t) {
+  const m = /^\s*(\d{1,2}):(\d{2})/.exec(String(t || ""));
+  if (!m) return null;
+  const h = parseInt(m[1], 10), mi = parseInt(m[2], 10);
+  if (h > 23 || mi > 59) return null;
+  return h * 60 + mi;
+}
+function startLabel(t) { return String(t || "").split(/[–-]/)[0].trim(); }
+
+// Pure: items -> { queue, noTime, wraps } with absolute timestamps anchored
+// around nowMs. Ranged times ("20:00–20:30") schedule off their start.
+function buildSchedQueueFromItems(items, nowMs) {
+  const timed = items.filter((it) => parseStartClock(it.time) != null);
+  if (!timed.length) return { queue: [], noTime: items.length, wraps: false };
+  const DAYMS = 86400000;
+  const midnight = new Date(nowMs); midnight.setHours(0, 0, 0, 0);
+  let dayOffset = 0, prevMins = -1;
+  const queue = timed.map((it) => {
+    const mins = parseStartClock(it.time);
+    if (prevMins >= 0 && mins < prevMins) dayOffset++; // clock rolled past midnight
+    prevMins = mins;
+    return { at: midnight.getTime() + dayOffset * DAYMS + mins * 60000, title: it.title, type: it.type, timeLabel: it.time, status: "pending" };
+  });
+  const start = queue[0].at, end = queue[queue.length - 1].at;
+  // Small hours mid-shift: it's after midnight and the shift started
+  // "yesterday" — if now still falls inside the yesterday-anchored span,
+  // that's the run the user means.
+  if (nowMs < start && nowMs <= end - DAYMS) queue.forEach((p) => (p.at -= DAYMS));
+  // The whole selected day has already passed — aim at the next occurrence.
+  else if (nowMs > end) queue.forEach((p) => (p.at += DAYMS));
+  return { queue, noTime: items.length - timed.length, wraps: dayOffset > 0 };
+}
+function schedSourceItems(st, day) {
+  const all = getDayItems(day || st.day);
+  return st.kind === "water" ? all.filter((it) => it.type === "water") : all;
+}
+function fmtHMS(sec) {
+  sec = Math.max(0, sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+// Make titles read naturally out loud: "#1" -> "number 1", dashes/dots pause,
+// "wings / rice" -> "wings or rice".
+function speechClean(s) {
+  return String(s == null ? "" : s)
+    .replace(/#/g, "number ")
+    .replace(/\s*[—–·]\s*/g, ", ")
+    .replace(/\s*\/\s*/g, " or ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function cueWater() { tone(523, 120); tone(784, 220, 0.14); }        // rising pair = drink up
+function cueRoutineItem() { tone(587, 110); tone(880, 200, 0.13); }  // routine ping
+
+// The wake lock now has three possible consumers (workout timer + the two
+// schedules) — only release it when none of them is running.
+function anyWakeConsumers() { return (timerQueue && timerRunning) || waterSched.running || rtSched.running; }
+function releaseWakeLockIfIdle() { if (!anyWakeConsumers()) releaseWakeLock(); }
+
+function schedStart(st) {
+  const built = buildSchedQueueFromItems(schedSourceItems(st), Date.now());
+  if (!built.queue.length) { showAlert("Nothing to schedule", `${st.day} has no ${st.kind === "water" ? "water items" : "items"} with a set time.`); return; }
+  ensureAudioCtx();
+  const now = Date.now();
+  st.queue = built.queue; st.index = 0; st.finished = false; st.running = true;
+  // Starting mid-shift: anything already behind us is skipped, not spoken.
+  while (st.index < st.queue.length && st.queue[st.index].at <= now) { st.queue[st.index].status = "past"; st.index++; }
+  const pastN = st.index;
+  if (st.index >= st.queue.length) {
+    st.running = false; st.finished = true;
+    speak("Every time on this " + st.noun + " has already passed.");
+    render(); return;
+  }
+  clearInterval(st.intervalId);
+  st.intervalId = setInterval(() => schedTick(st), 1000);
+  requestWakeLock();
+  if (st.kind === "water") cueWater(); else cueRoutineItem();
+  const nxt = st.queue[st.index];
+  speak(`${st.kind === "water" ? "Water schedule" : "Routine timer"} started. ${pastN ? pastN + " earlier time" + (pastN > 1 ? "s have" : " has") + " already passed. " : ""}First prompt at ${startLabel(nxt.timeLabel)}.`);
+  render();
+}
+function schedTick(st) {
+  if (!st.running || !st.queue) return;
+  const now = Date.now();
+  const fresh = [], stale = [];
+  while (st.index < st.queue.length && st.queue[st.index].at <= now) {
+    const p = st.queue[st.index];
+    // Anything more than 2 min overdue means the page was suspended — call
+    // those out as missed instead of pretending they're happening now.
+    if (now - p.at <= 120000) { p.status = "done"; fresh.push(p); }
+    else { p.status = "missed"; stale.push(p); }
+    st.index++;
+  }
+  if (!fresh.length && !stale.length) { updateSchedNumber(st); return; }
+  ensureAudioCtx();
+  if (st.kind === "water") cueWater(); else cueRoutineItem();
+  vibrate([220, 90, 220]);
+  const finishedNow = st.index >= st.queue.length;
+  let phrase = "";
+  if (stale.length) phrase += `Missed while the screen was off: ${speechClean(stale[stale.length - 1].title)}${stale.length > 1 ? `, and ${stale.length - 1} more` : ""}. `;
+  if (fresh.length) phrase += fresh.map((p) => speechClean(p.title)).join(". Also, ") + ". ";
+  if (finishedNow) phrase += st.kind === "water" ? "That was the last one. Water schedule complete." : "That was the last item. Routine complete — day done.";
+  speak(phrase.trim());
+  if (finishedNow) { schedFinish(st); return; }
+  if (activeTab === st.tab) render();
+}
+function updateSchedNumber(st) {
+  if (activeTab !== st.tab || !st.queue || st.index >= st.queue.length) return;
+  const el = document.getElementById("schedNum-" + st.kind);
+  if (!el) return;
+  const rem = Math.max(0, Math.ceil((st.queue[st.index].at - Date.now()) / 1000));
+  el.textContent = fmtHMS(rem);
+  el.classList.toggle("endingSoon", rem <= 60);
+}
+function schedFinish(st) {
+  clearInterval(st.intervalId); st.intervalId = null;
+  st.running = false; st.finished = true;
+  releaseWakeLockIfIdle();
+  cueDone(); vibrate([200, 100, 200, 100, 200]);
+  if (activeTab === st.tab) render();
+}
+function schedStop(st) {
+  clearInterval(st.intervalId); st.intervalId = null;
+  st.running = false; st.finished = false; st.queue = null; st.index = 0;
+  releaseWakeLockIfIdle();
+  try { speechSynthesis.cancel(); } catch (e) {}
+  render();
+}
+function schedReset(st) { st.queue = null; st.index = 0; st.finished = false; render(); }
+
+function schedRowsHtml(queue, index, showDots) {
+  return `<div class="schedList">${queue.map((p, i) => {
+    const cls = p.status === "done" ? "done" : p.status === "missed" ? "missed" : p.status === "past" ? "past" : i === index ? "next" : "";
+    const mark = p.status === "done" ? "✓" : p.status === "missed" ? "✗" : p.status === "past" ? "–" : i === index ? "▸" : "·";
+    const dot = showDots ? `<span class="dot" style="background:${(TYPE_STYLES[p.type] || TYPE_STYLES.marker).color};margin-top:5px"></span>` : "";
+    return `<div class="schedRow ${cls}"><span class="m">${mark}</span><span class="t">${escapeHtml(startLabel(p.timeLabel))}</span>${dot}<span class="ttl">${escapeHtml(p.title)}</span></div>`;
+  }).join("")}</div>`;
+}
+function schedRunningHtml(st) {
+  const nxt = st.queue[st.index];
+  const doneN = st.queue.filter((p) => p.status === "done").length;
+  const missN = st.queue.filter((p) => p.status === "missed").length;
+  const last = st.queue[st.queue.length - 1];
+  const rem = Math.max(0, Math.ceil((nxt.at - Date.now()) / 1000));
+  return `<div class="timerRunView">
+    <div class="timerPhaseLabel prep">NEXT ${st.kind === "water" ? "WATER" : "PROMPT"}</div>
+    <div class="schedBigNumber${rem <= 60 ? " endingSoon" : ""}" id="schedNum-${st.kind}">${fmtHMS(rem)}</div>
+    <div class="schedNextTitle">${escapeHtml(nxt.title)}</div>
+    <div class="schedNextAt">at ${escapeHtml(startLabel(nxt.timeLabel))}</div>
+    <div class="schedMeta">${st.day} · ${doneN + missN}/${st.queue.length} announced${missN ? ` · ${missN} missed` : ""} · last at ${escapeHtml(startLabel(last.timeLabel))}</div>
+    <div class="timerControls">
+      <button class="timerBtn secondary" data-action="${st.kind}-stop">Stop</button>
+      <button class="timerBtn secondary" data-action="sound-toggle">${soundModeLabel()}</button>
+    </div>
+    ${schedRowsHtml(st.queue, st.index, st.kind !== "water")}
+    <div class="schedNote" style="text-align:left">The screen is held awake while this runs. If the phone still sleeps or the app goes to the background, prompts can't fire on time — anything missed is announced the moment you come back.</div>
+  </div>`;
+}
+function schedDoneHtml(st) {
+  const doneN = st.queue ? st.queue.filter((p) => p.status === "done").length : 0;
+  const missN = st.queue ? st.queue.filter((p) => p.status === "missed").length : 0;
+  return `<div class="doneScreen"><div class="big">${st.kind === "water" ? "💧" : "✅"}</div>
+    <div style="font-size:20px;font-weight:700;margin-bottom:6px">${st.kind === "water" ? "Water schedule complete" : "Routine complete"}</div>
+    <div style="font-size:13px;color:#a59b8a;margin-bottom:18px">${doneN} announced${missN ? ` · ${missN} missed` : ""}${st.kind === "water" ? " — good hydration." : " — day done."}</div>
+    <button class="startBtn" data-action="${st.kind}-done">Done</button></div>`;
+}
+function schedIdleHtml(st) {
+  const day = st.day;
+  const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === day ? "active" : ""}" data-action="${st.kind}-day" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
+  const built = buildSchedQueueFromItems(schedSourceItems(st, day), Date.now());
+  const q = built.queue;
+  let body;
+  if (!q.length) {
+    body = `<div class="emptyNote">No ${st.kind === "water" ? "water items" : "items"} with a time set for ${day}.<br/>${st.kind === "water" ? "Add items with type Water on the Routine tab (edit mode) and they'll show up here." : "Add timed items on the Routine tab and they'll show up here."}</div>`;
+  } else {
+    const now = Date.now();
+    q.forEach((p) => { if (p.at <= now) p.status = "past"; });
+    const passedN = q.filter((p) => p.status === "past").length;
+    const first = q[0], last = q[q.length - 1];
+    body = `
+      <div class="schedMeta" style="margin-top:2px">${q.length} ${st.kind === "water" ? "water prompt" : "prompt"}${q.length > 1 ? "s" : ""} · ${escapeHtml(startLabel(first.timeLabel))} → ${escapeHtml(startLabel(last.timeLabel))}${built.wraps ? " (runs past midnight)" : ""}${passedN ? ` · ${passedN} already passed — starting now skips ${passedN > 1 ? "them" : "it"}` : ""}</div>
+      <button class="startBtn" style="margin:2px 0 10px" data-action="${st.kind}-start">Start — voice prompts until ${escapeHtml(startLabel(last.timeLabel))}</button>
+      <div style="display:flex;gap:8px;margin-bottom:4px">
+        <button class="smallBtn" data-action="${st.kind}-test">🔊 Test voice</button>
+        <button class="smallBtn" data-action="sound-toggle">${soundModeLabel()}</button>
+      </div>
+      ${schedRowsHtml(q, -1, st.kind !== "water")}
+      <div class="schedNote">One long timer for the whole ${st.kind === "water" ? "shift: it counts down to each water time in turn and says it out loud when you're due a cup" : "day: every routine item is spoken out loud at its set time"}. Keep the page open — it holds the screen awake while running, so plug in on a long shift.${st.kind === "water" ? " Running the Routine Timer too? It already announces these same water times, so you'd hear each one twice." : ""}${built.noTime ? `<br/>${built.noTime} item${built.noTime > 1 ? "s" : ""} without a time can't be scheduled and ${built.noTime > 1 ? "were" : "was"} left out.` : ""}</div>`;
+  }
+  return `
+    <div class="eyebrow">${st.kind === "water" ? "WATER TIMER" : "ROUTINE TIMER"}</div>
+    <h1 style="margin-bottom:2px">${day}</h1>
+    <div class="profileLabel" style="margin-bottom:12px">${st.kind === "water" ? "Every water time from the routine — one long timer" : "The whole routine, spoken on time"}</div>
+    <div class="dayTabs">${dayTabsHtml}</div>
+    ${body}`;
+}
+function waterHTML() {
+  if (waterSched.running && waterSched.queue) return schedRunningHtml(waterSched);
+  if (waterSched.finished) return schedDoneHtml(waterSched);
+  return schedIdleHtml(waterSched);
+}
+function routineTimerHTML() {
+  if (rtSched.running && rtSched.queue) return schedRunningHtml(rtSched);
+  if (rtSched.finished) return schedDoneHtml(rtSched);
+  return schedIdleHtml(rtSched);
 }
 
 // ---------- Macros tab ----------
@@ -1845,6 +2101,17 @@ const ACTIONS = {
   "stop-timer": () => stopTimer(),
   "rep-tap": () => tapRep(),
   "timer-done": () => finishDone(),
+  // Water & Routine schedule timers
+  "water-day": (el) => { waterSched.day = el.dataset.day; render(); },
+  "water-start": () => schedStart(waterSched),
+  "water-stop": () => showConfirm("Stop the water schedule?", "No more water prompts will fire this shift.", () => schedStop(waterSched)),
+  "water-done": () => schedReset(waterSched),
+  "water-test": () => { ensureAudioCtx(); cueWater(); vibrate([220, 90, 220]); speak("Voice check. Drink 1 cup water."); },
+  "rt-day": (el) => { rtSched.day = el.dataset.day; render(); },
+  "rt-start": () => schedStart(rtSched),
+  "rt-stop": () => showConfirm("Stop the routine timer?", "No more routine prompts will fire today.", () => schedStop(rtSched)),
+  "rt-done": () => schedReset(rtSched),
+  "rt-test": () => { ensureAudioCtx(); cueRoutineItem(); vibrate([220, 90, 220]); speak("Voice check. This is your routine timer."); },
   // Macros
   "add-food": () => openAddFoodSheet(),
   "open-targets": () => { macroModal = "targets"; render(); },
@@ -1898,15 +2165,21 @@ function render() {
   let body = "";
   if (activeTab === "routine") body = routineHTML();
   else if (activeTab === "timer") body = timerHTML();
+  else if (activeTab === "water") body = waterHTML();
+  else if (activeTab === "routinetimer") body = routineTimerHTML();
   else body = macrosHTML();
 
   const timerLive = timerQueue && activeTab !== "timer" ? `<span class="liveDot"></span>` : "";
+  const waterLive = waterSched.running && activeTab !== "water" ? `<span class="liveDot"></span>` : "";
+  const rtLive = rtSched.running && activeTab !== "routinetimer" ? `<span class="liveDot"></span>` : "";
 
   document.getElementById("app").innerHTML = `
     <div class="page">${body}</div>
     <div class="bottomNav">
       <button class="navBtn ${activeTab === "routine" ? "active" : ""}" data-action="nav-tab" data-tab="routine"><span class="navDot"></span>Routine</button>
       <button class="navBtn ${activeTab === "timer" ? "active" : ""}" data-action="nav-tab" data-tab="timer"><span class="navDot"></span>Timer${timerLive}</button>
+      <button class="navBtn ${activeTab === "water" ? "active" : ""}" data-action="nav-tab" data-tab="water"><span class="navDot"></span>Water${waterLive}</button>
+      <button class="navBtn ${activeTab === "routinetimer" ? "active" : ""}" data-action="nav-tab" data-tab="routinetimer"><span class="navDot"></span>R. Timer${rtLive}</button>
       <button class="navBtn ${activeTab === "macros" ? "active" : ""}" data-action="nav-tab" data-tab="macros"><span class="navDot"></span>Macros</button>
     </div>
     ${promptModal ? promptModalHtml() : ""}
@@ -1947,12 +2220,15 @@ appEl.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && timerQueue && !timerFinished && timerRunning) {
-    requestWakeLock();
-    tickTimer(); // catch up instantly instead of waiting for the next interval
-  }
+  if (document.visibilityState !== "visible") return;
+  const workoutActive = timerQueue && !timerFinished && timerRunning;
+  if (workoutActive || waterSched.running || rtSched.running) { requestWakeLock(); ensureAudioCtx(); }
+  if (workoutActive) tickTimer();            // catch up instantly instead of waiting for the next interval
+  if (waterSched.running) schedTick(waterSched); // announce anything missed while the screen was off
+  if (rtSched.running) schedTick(rtSched);
 });
 render();
 </script>
 </body>
 </html>
+
