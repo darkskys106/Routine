@@ -1,0 +1,21 @@
+{
+  "appId": "com.nightshift.routine",
+  "appName": "Night Shift Routine",
+  "webDir": "www",
+  "backgroundColor": "#161616",
+  "android": {
+    "backgroundColor": "#161616",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_notify",
+      "iconColor": "#e8a23a",
+      "sound": "default"
+    },
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#161616"
+    }
+  }
+}

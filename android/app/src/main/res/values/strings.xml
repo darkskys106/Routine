@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Night Shift Routine</string>
+    <string name="title_activity_main">Night Shift Routine</string>
+    <string name="package_name">com.nightshift.routine</string>
+    <string name="custom_url_scheme">com.nightshift.routine</string>
+</resources>
