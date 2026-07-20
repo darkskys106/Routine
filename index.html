@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script src="native-restore.js"></script>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#161616" />
@@ -20,7 +21,7 @@
     min-height: 100vh;
     max-width: 480px;
     margin: 0 auto;
-    padding: 20px 16px 84px;
+    padding: calc(20px + var(--ns-safe-top, 0px)) 16px calc(84px + var(--ns-safe-bottom, 0px));
   }
   .headerTopRow { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
   .eyebrow { font-size: 11px; letter-spacing: 0.12em; color: #e8a23a; font-weight: 600; margin-bottom: 4px; }
@@ -78,6 +79,7 @@
   .bottomNav {
     position: fixed; bottom: 0; left: 0; right: 0; max-width: 480px; margin: 0 auto;
     background: #1e1e1e; border-top: 1px solid #2a2a2a; display: flex; z-index: 40;
+    padding-bottom: var(--ns-safe-bottom, 0px);
   }
   .navBtn {
     flex: 1; background: none; border: none; color: #888; padding: 10px 0 8px; font-size: 11px;
@@ -595,6 +597,7 @@ const TYPE_STYLES = {
   study: { color: "#3f6b35", label: "Study" },
   social: { color: "#7a4ca0", label: "Social" },
   marker: { color: "#6b6b6b", label: "Marker" },
+  guidance: { color: "#e8c88a", label: "Guidance" },
 };
 
 const AI_PROMPT_TEMPLATE = `I want you to build me a personal daily routine for a web app. Reply with ONLY a single JSON object (no explanation, no markdown fences) matching exactly this shape:
@@ -643,7 +646,9 @@ function storageKeyFor(day) {
   const monday = new Date(now);
   monday.setDate(now.getDate() - dayOfWeek);
   const stamp = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
-  return `routine:${stamp}:${day}`;
+
+  const profileName = (routineStoreCache && routineStoreCache.activeProfile) || "default";
+  return `routine:${stamp}:${profileName}:${day}`;
 }
 function dateKey(d) {
   d = d || new Date();
@@ -665,6 +670,7 @@ let audioCtx = null;
 function ensureAudioCtx() {
   if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (audioCtx && audioCtx.state === "suspended") { audioCtx.resume().catch(() => {}); }
+  warmUpSpeech();
   return audioCtx;
 }
 
@@ -698,11 +704,37 @@ function blipCountdown() { tone(1046, 80, 0, "square", 0.22); }          // 3-2-
 
 function speak(text) {
   if (soundMode !== "voice") return;
+  // Use Capacitor Speech Plugin if available
+  const speechPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Speech;
+  if (speechPlugin) {
+    try {
+      speechPlugin.speak({ value: text });
+      return;
+    } catch (e) {
+      console.error("Capacitor Speech Error:", e);
+    }
+  }
+  // Fallback to web SpeechSynthesis
   try {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = 1.05;
+    setTimeout(() => {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-GB';
+      u.rate = 1.05;
+      speechSynthesis.speak(u);
+    }, 50);
+  } catch (e) {}
+}
+function warmUpSpeech() {
+  try {
+    if (speechSynthesis.getVoices) speechSynthesis.getVoices();
+    const u = new SpeechSynthesisUtterance("");
+    u.volume = 0;
     speechSynthesis.speak(u);
+    // Poke the native plugin too
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Speech) {
+      window.Capacitor.Plugins.Speech.speak({ value: "" });
+    }
   } catch (e) {}
 }
 function cycleSoundMode() {
@@ -727,6 +759,7 @@ let activeTab = "routine";
 
 let selectedDay = todayName();
 let checked = {};
+let batteryOptimized = false;
 let expandedBlock = null;
 let editMode = false;
 let itemFormOpen = false;
@@ -765,11 +798,70 @@ let confirmProduct = null;
 let confirmGrams = "100";
 let searchQuery = "";
 let macroTargets = { kcal: null, protein: null, cutoff: 0 };
+let sleepLog = {};
+
+const NativeDB = {
+  async get(key) {
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Database) {
+      try {
+        const res = await window.Capacitor.Plugins.Database.get({ key });
+        return res.value;
+      } catch (e) { console.error("DB Get error:", e); return null; }
+    }
+    return localStorage.getItem(key);
+  },
+  async set(key, value) {
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Database) {
+      try {
+        await window.Capacitor.Plugins.Database.set({ key, value });
+      } catch (e) { console.error("DB Set error:", e); }
+    } else {
+      localStorage.setItem(key, value);
+    }
+  },
+  async remove(key) {
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Database) {
+      try {
+        await window.Capacitor.Plugins.Database.remove({ key });
+      } catch (e) { console.error("DB Remove error:", e); }
+    } else {
+      localStorage.removeItem(key);
+    }
+  },
+  async getAllKeys() {
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Database) {
+      try {
+        const res = await window.Capacitor.Plugins.Database.getAllKeys();
+        return res.keys || [];
+      } catch (e) { console.error("DB GetAllKeys error:", e); return []; }
+    }
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    return keys;
+  }
+};
+
+async function migrateToNativeDB() {
+  if (!window.Capacitor || !window.Capacitor.Plugins || !window.Capacitor.Plugins.Database) return;
+  const migrated = localStorage.getItem("migrated_to_sqlite");
+  if (migrated) return;
+
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    const val = localStorage.getItem(key);
+    if (key && val) {
+      await window.Capacitor.Plugins.Database.set({ key, value: val });
+    }
+  }
+  localStorage.setItem("migrated_to_sqlite", "true");
+  console.log("Migration to SQLite complete");
+}
 
 // ---------- Targets & the nutrition-day rollover ----------
-function loadTargets() {
+async function loadTargets() {
   try {
-    const t = JSON.parse(localStorage.getItem("macroTargets") || "null");
+    const raw = await NativeDB.get("macroTargets");
+    const t = JSON.parse(raw || "null");
     if (t && typeof t === "object") {
       macroTargets = {
         kcal: typeof t.kcal === "number" && t.kcal > 0 ? Math.round(t.kcal) : null,
@@ -779,7 +871,21 @@ function loadTargets() {
     }
   } catch (e) {}
 }
-function saveTargets() { try { localStorage.setItem("macroTargets", JSON.stringify(macroTargets)); } catch (e) {} }
+async function saveTargets() { try { await NativeDB.set("macroTargets", JSON.stringify(macroTargets)); } catch (e) {} }
+
+async function loadSleepLog() {
+  try {
+    const raw = await NativeDB.get("sleepLog");
+    sleepLog = JSON.parse(raw || "{}");
+  } catch (e) { sleepLog = {}; }
+  if (!sleepLog || typeof sleepLog !== "object") sleepLog = {};
+}
+async function saveSleepLog() { try { await NativeDB.set("sleepLog", JSON.stringify(sleepLog)); } catch (e) {} }
+async function logSleepQuality(rating) {
+  sleepLog[foodDateKey()] = rating;
+  await saveSleepLog();
+  render();
+}
 
 // The date key food gets logged under. With a cutoff of 12, everything eaten
 // before noon still counts toward the previous day — so one night shift's
@@ -827,16 +933,16 @@ function confirmModalHtml() {
 
 // ---------- Routine profile store (cached — parsed once, written through) ----------
 let routineStoreCache = null;
-function loadRoutineStore() {
+async function loadRoutineStore() {
   if (routineStoreCache) return routineStoreCache;
   let store = null;
   try {
-    const raw = localStorage.getItem("routineProfiles");
+    const raw = await NativeDB.get("routineProfiles");
     if (raw) store = JSON.parse(raw);
   } catch (e) {}
   if (!store || typeof store !== "object" || !store.profiles) {
     store = { profiles: { "Ken's Original": { days: deepClone(BUILTIN_TEMPLATE.days) } }, activeProfile: "Ken's Original", builtinVersion: BUILTIN_VERSION };
-    try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
+    NativeDB.set("routineProfiles", JSON.stringify(store));
     routineStoreCache = store;
     return store;
   }
@@ -845,46 +951,60 @@ function loadRoutineStore() {
     store.profiles["Ken's Original"] = { days: deepClone(BUILTIN_TEMPLATE.days) };
     store.builtinVersion = BUILTIN_VERSION;
     if (!store.profiles[store.activeProfile]) store.activeProfile = "Ken's Original";
-    try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
+    NativeDB.set("routineProfiles", JSON.stringify(store));
   }
   routineStoreCache = store;
   return store;
 }
-function saveRoutineStore(store) {
+async function saveRoutineStore(store) {
   routineStoreCache = store;
-  try { localStorage.setItem("routineProfiles", JSON.stringify(store)); } catch (e) {}
+  try { await NativeDB.set("routineProfiles", JSON.stringify(store)); } catch (e) {}
 }
-function getActiveProfile() { const store = loadRoutineStore(); return store.profiles[store.activeProfile] || { days: {} }; }
-function getDayItems(day) { const p = getActiveProfile(); return (p.days && p.days[day]) || []; }
+async function getActiveProfile() {
+  const store = await loadRoutineStore();
+  return (store && store.profiles[store.activeProfile]) || { days: {} };
+}
+async function getDayItems(day) {
+  const p = await getActiveProfile();
+  return (p && p.days && p.days[day]) || [];
+}
 
-function switchProfile(name) {
-  const store = loadRoutineStore();
-  if (store.profiles[name]) { store.activeProfile = name; saveRoutineStore(store); expandedBlock = null; }
+async function switchProfile(name) {
+  const store = await loadRoutineStore();
+  if (store.profiles[name]) {
+    store.activeProfile = name;
+    saveRoutineStore(store);
+    expandedBlock = null;
+    render();
+  }
 }
-function createBlankProfile(name) {
-  const store = loadRoutineStore();
+async function createBlankProfile(name) {
+  const store = await loadRoutineStore();
   const blankDays = {}; DAYS.forEach((d) => (blankDays[d] = []));
   store.profiles[name] = { days: blankDays };
   store.activeProfile = name;
   saveRoutineStore(store);
   expandedBlock = null; editMode = true;
+  render();
 }
-function saveAsNewProfile(name) {
-  const store = loadRoutineStore();
+async function saveAsNewProfile(name) {
+  const store = await loadRoutineStore();
   const current = store.profiles[store.activeProfile] || { days: {} };
   store.profiles[name] = deepClone(current);
   store.activeProfile = name;
   saveRoutineStore(store);
+  render();
 }
-function restoreOriginal() {
-  const store = loadRoutineStore();
+async function restoreOriginal() {
+  const store = await loadRoutineStore();
   store.profiles["Ken's Original"] = { days: deepClone(BUILTIN_TEMPLATE.days) };
   store.activeProfile = "Ken's Original";
   store.builtinVersion = BUILTIN_VERSION;
   saveRoutineStore(store);
+  render();
 }
-function deleteActiveProfile() {
-  const store = loadRoutineStore();
+async function deleteActiveProfile() {
+  const store = await loadRoutineStore();
   delete store.profiles[store.activeProfile];
   const remaining = Object.keys(store.profiles);
   if (remaining.length === 0) {
@@ -895,31 +1015,39 @@ function deleteActiveProfile() {
     store.activeProfile = remaining[0];
   }
   saveRoutineStore(store);
+  render();
 }
-function importAiRoutine() {
+async function importAiRoutine() {
   let parsed;
   try { parsed = JSON.parse(aiPasteText); } catch (e) { showAlert("Couldn't import", "That doesn't look like valid JSON -- check you copied the AI's full reply, including the outer { and }."); return; }
   if (!parsed || typeof parsed.days !== "object") { showAlert("Couldn't import", 'Missing a "days" object -- check the format matches the prompt.'); return; }
-  showPrompt("Name this routine:", "AI Routine", (name) => {
+  showPrompt("Name this routine:", "AI Routine", async (name) => {
     if (!name || !name.trim()) return;
-    const store = loadRoutineStore();
+    const store = await loadRoutineStore();
     const cleanDays = {}; DAYS.forEach((d) => { cleanDays[d] = Array.isArray(parsed.days[d]) ? parsed.days[d] : []; });
     store.profiles[name.trim()] = { days: cleanDays };
     store.activeProfile = name.trim();
     saveRoutineStore(store);
     aiPasteText = ""; aiPanelOpen = false; manageSheetOpen = false; expandedBlock = null;
+    render();
   });
 }
 
 // ---------- Routine checked-state persistence ----------
-function loadChecked() {
+async function loadChecked() {
   const key = storageKeyFor(selectedDay);
-  try { const raw = localStorage.getItem(key); checked = raw ? JSON.parse(raw) : {}; } catch (e) { checked = {}; }
+  try {
+    const raw = await NativeDB.get(key);
+    checked = raw ? JSON.parse(raw) : {};
+  } catch (e) { checked = {}; }
 }
-function persist() { const key = storageKeyFor(selectedDay); try { localStorage.setItem(key, JSON.stringify(checked)); } catch (e) {} }
-function toggle(idx) { checked[idx] = !checked[idx]; persist(); render(); }
-function resetDay() { checked = {}; persist(); render(); }
-function selectDay(day) { selectedDay = day; expandedBlock = null; loadChecked(); render(); }
+async function persist() {
+  const key = storageKeyFor(selectedDay);
+  try { await NativeDB.set(key, JSON.stringify(checked)); } catch (e) {}
+}
+async function toggle(idx) { checked[idx] = !checked[idx]; await persist(); render(); }
+async function resetDay() { checked = {}; await persist(); render(); }
+async function selectDay(day) { selectedDay = day; expandedBlock = null; await loadChecked(); render(); }
 function toggleExpand(blockKey) { expandedBlock = expandedBlock === blockKey ? null : blockKey; render(); }
 
 function checkSvg(isChecked) {
@@ -931,21 +1059,21 @@ function checkSvg(isChecked) {
 
 // ---------- Routine tab ----------
 function openAddItemForm() { itemFormDraft = { day: selectedDay, index: null, time: "", type: "marker", title: "", detail: "" }; itemFormOpen = true; render(); }
-function openEditItemForm(idx) {
-  const items = getDayItems(selectedDay);
+async function openEditItemForm(idx) {
+  const items = await getDayItems(selectedDay);
   const it = items[idx];
   if (!it) return;
   itemFormDraft = { day: selectedDay, index: idx, time: it.time, type: it.type, title: it.title, detail: it.detail || "" };
   itemFormOpen = true; render();
 }
 function closeItemForm() { itemFormOpen = false; render(); }
-function saveItemForm() {
+async function saveItemForm() {
   const time = document.getElementById("if_time").value.trim();
   const type = document.getElementById("if_type").value;
   const title = document.getElementById("if_title").value.trim();
   const detail = document.getElementById("if_detail").value.trim();
   if (!title) return;
-  const store = loadRoutineStore();
+  const store = await loadRoutineStore();
   const prof = store.profiles[store.activeProfile];
   if (!prof.days[itemFormDraft.day]) prof.days[itemFormDraft.day] = [];
   const newItem = { time, type, title };
@@ -959,15 +1087,15 @@ function saveItemForm() {
     if (existing.cookSteps) newItem.cookSteps = existing.cookSteps;
     prof.days[itemFormDraft.day][itemFormDraft.index] = newItem;
   }
-  saveRoutineStore(store);
+  await saveRoutineStore(store);
   itemFormOpen = false;
   render();
 }
-function deleteItemDirect(idx) {
-  const store = loadRoutineStore();
+async function deleteItemDirect(idx) {
+  const store = await loadRoutineStore();
   const prof = store.profiles[store.activeProfile];
   prof.days[selectedDay].splice(idx, 1);
-  saveRoutineStore(store);
+  await saveRoutineStore(store);
   // Fix: checkbox state is keyed by index, so shift every key above the
   // deleted slot down by one — otherwise ticks jump onto the wrong items.
   const remapped = {};
@@ -978,17 +1106,39 @@ function deleteItemDirect(idx) {
     else remapped[n - 1] = checked[k];
   });
   checked = remapped;
-  persist();
+  await persist();
   render();
 }
 function deleteItemConfirm(idx) {
   showConfirm("Delete this item?", "This can't be undone.", () => deleteItemDirect(idx), true);
 }
 
-function routineHTML() {
-  const store = loadRoutineStore();
+function minsToHHMM(m) {
+  m = (m + 1440) % 1440;
+  const h = Math.floor(m / 60);
+  const mi = m % 60;
+  return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+}
+
+async function getCircadianGuidance(items) {
+  if (!items || typeof items.find !== 'function') return null;
+  const sleepItem = items.find(it => it.title && it.title.toLowerCase().includes("sleep"));
+  if (!sleepItem) return null;
+  const sleepMins = parseStartClock(sleepItem.time);
+  if (sleepMins === null) return null;
+  const caffeineMins = sleepMins - 9 * 60;
+  const blueLightMins = sleepMins - 2 * 60;
+  return {
+    caffeine: minsToHHMM(caffeineMins),
+    blueLight: minsToHHMM(blueLightMins)
+  };
+}
+
+async function routineHTML() {
+  const store = await loadRoutineStore();
   const activeName = store.activeProfile;
-  const schedule = getDayItems(selectedDay);
+  const schedule = await getDayItems(selectedDay);
+  const guidance = editMode ? null : await getCircadianGuidance(schedule);
   const doneCount = schedule.filter((_, i) => checked[i]).length;
   const pct = schedule.length ? Math.round((doneCount / schedule.length) * 100) : 0;
   const circumference = 2 * Math.PI * 24;
@@ -996,8 +1146,28 @@ function routineHTML() {
 
   const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === selectedDay ? "active" : ""}" data-action="select-day" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
 
-  const itemsHtml = schedule.length
-    ? schedule.map((item, idx) => {
+  const sleepLogHtml = (selectedDay === todayName() && !editMode) ? await sleepQualityHtml() : "";
+
+  const guidanceHtml = guidance ? `
+    <div class="statCard" style="margin-bottom:14px;background:#1e1e1e;border:1px dashed #444">
+      <div class="subBlockLabel" style="color:#e8c88a">Night Shift Guidance</div>
+      <div style="display:flex;gap:12px;margin-top:8px">
+        <div style="flex:1">
+          <div style="font-size:11px;color:#888;text-transform:uppercase">☕ Caffeine Cutoff</div>
+          <div style="font-size:16px;font-weight:700;color:#f0ece4">${guidance.caffeine}</div>
+        </div>
+        <div style="flex:1">
+          <div style="font-size:11px;color:#888;text-transform:uppercase">👓 Blue Light</div>
+          <div style="font-size:16px;font-weight:700;color:#f0ece4">${guidance.blueLight}</div>
+        </div>
+      </div>
+      <div style="font-size:11px;color:#666;margin-top:6px">Calculated relative to your ${selectedDay} Sleep marker.</div>
+    </div>
+  ` : "";
+
+  let itemsHtml = "";
+  if (schedule.length) {
+    itemsHtml = schedule.map((item, idx) => {
         const style = TYPE_STYLES[item.type] || TYPE_STYLES.marker;
         const isChecked = !!checked[idx];
         const hasExercises = item.exercises && item.exercises.length;
@@ -1032,8 +1202,13 @@ function routineHTML() {
           ${expandBtnHtml}
           ${expandDetailHtml}
         </div>`;
-      }).join("")
-    : `<div class="emptyNote">No items yet for ${selectedDay}.<br/>${editMode ? "Tap + Add item below, or use Manage Routines to import one." : "Tap edit to add items, or use Manage Routines to import one."}</div>`;
+      }).join("");
+  } else {
+    itemsHtml = `<div class="emptyNote">No items yet for ${selectedDay}.<br/>${editMode ? "Tap + Add item below, or use Manage Routines to import one." : "Tap edit to add items, or use Manage Routines to import one."}</div>`;
+  }
+
+  const itemFormHtml = itemFormOpen ? await itemFormSheetHtml() : "";
+  const manageHtml = manageSheetOpen ? await manageSheetHtml() : "";
 
   return `
     <div class="headerTopRow">
@@ -1059,14 +1234,31 @@ function routineHTML() {
       <button class="resetLink" data-action="reset-day">reset day</button> &nbsp;·&nbsp;
       <button class="editToggleBtn" data-action="edit-toggle">${editMode ? "done editing" : "edit"}</button>
     </div>
+    ${sleepLogHtml}
+    ${guidanceHtml}
     ${editMode ? `<button class="addItemBtn" data-action="add-item">+ Add item</button>` : ""}
     <div class="list">${itemsHtml}</div>
-    ${itemFormOpen ? itemFormSheetHtml() : ""}
-    ${manageSheetOpen ? manageSheetHtml() : ""}
+    ${itemFormHtml}
+    ${manageHtml}
   `;
 }
 
-function itemFormSheetHtml() {
+async function sleepQualityHtml() {
+  const dk = foodDateKey();
+  if (sleepLog[dk]) return "";
+  // Only show on the routine tab for the current calendar day
+  if (selectedDay !== todayName()) return "";
+  return `
+    <div class="statCard" style="margin-bottom:14px;background:#191919">
+      <div class="subBlockLabel" style="margin-bottom:8px">How was your sleep?</div>
+      <div style="display:flex;gap:10px;justify-content:center">
+        ${[1,2,3,4,5].map(v => `<button class="tinyBtn" style="font-size:18px;padding:8px 12px" data-action="log-sleep" data-val="${v}">${v === 1 ? '😫' : v === 2 ? '🥱' : v === 3 ? '😐' : v === 4 ? '🙂' : v === 5 ? '😎' : ''}</button>`).join("")}
+      </div>
+    </div>
+  `;
+}
+
+async function itemFormSheetHtml() {
   const f = itemFormDraft;
   const isNew = f.index === null;
   return `<div class="sheet" data-action="item-form-backdrop">
@@ -1086,8 +1278,8 @@ function itemFormSheetHtml() {
   </div>`;
 }
 
-function manageSheetHtml() {
-  const store = loadRoutineStore();
+async function manageSheetHtml() {
+  const store = await loadRoutineStore();
   const names = Object.keys(store.profiles);
   return `<div class="sheet" data-action="manage-backdrop">
     <div class="sheetInner">
@@ -1099,6 +1291,14 @@ function manageSheetHtml() {
       <button class="sheetOption" data-action="save-as">Save current as new...</button>
       <button class="sheetOption" data-action="restore-original">Restore Ken's original</button>
       <button class="sheetOption" data-action="delete-profile">Delete current routine</button>
+      <div class="dividerLine"></div>
+      <div class="sheetTitle" style="font-size:14px;margin-bottom:8px">System settings</div>
+      <div class="profileRow" style="cursor:default">
+        <span class="profileRowName">Battery optimization</span>
+        <span class="${batteryOptimized ? "trendDown" : "profileRowActive"}">${batteryOptimized ? "Optimized (Strict)" : "Ignored (Unrestricted)"}</span>
+      </div>
+      <div style="font-size:11px;color:#888;margin:4px 0 10px;line-height:1.4">Android's "Optimized" mode kills background apps to save battery. For reliable routine prompts and timers, switch this to "Don't optimize" (Unrestricted).</div>
+      <button class="sheetOption" data-action="request-ignore-battery">${batteryOptimized ? "Disable battery optimization" : "Change setting..."}</button>
       <div class="dividerLine"></div>
       <button class="sheetOption" data-action="ai-toggle">🤖 Build with AI</button>
       ${aiPanelOpen ? aiPanelHtml() : ""}
@@ -1125,33 +1325,45 @@ function aiPanelHtml() {
 }
 
 // ---------- Timer tab ----------
-function loadCustomTimers() { try { customTimers = JSON.parse(localStorage.getItem("customTimers") || "[]"); } catch (e) { customTimers = []; } if (!Array.isArray(customTimers)) customTimers = []; }
-function saveCustomTimers() { try { localStorage.setItem("customTimers", JSON.stringify(customTimers)); } catch (e) {} }
+async function loadCustomTimers() {
+  try {
+    const raw = await NativeDB.get("customTimers");
+    customTimers = JSON.parse(raw || "[]");
+  } catch (e) { customTimers = []; }
+  if (!Array.isArray(customTimers)) customTimers = [];
+}
+async function saveCustomTimers() { try { await NativeDB.set("customTimers", JSON.stringify(customTimers)); } catch (e) {} }
 
 // ---------- Rep history (persisted from the TAP·REP button) ----------
-function loadRepHistory() {
-  try { repHistory = JSON.parse(localStorage.getItem("repHistory") || "[]"); } catch (e) { repHistory = []; }
+async function loadRepHistory() {
+  try {
+    const raw = await NativeDB.get("repHistory");
+    repHistory = JSON.parse(raw || "[]");
+  } catch (e) { repHistory = []; }
   if (!Array.isArray(repHistory)) repHistory = [];
 }
-function saveRepHistory() {
+async function saveRepHistory() {
   if (repHistory.length > 500) repHistory = repHistory.slice(-500);
-  try { localStorage.setItem("repHistory", JSON.stringify(repHistory)); } catch (e) {}
+  try { await NativeDB.set("repHistory", JSON.stringify(repHistory)); } catch (e) {}
 }
 // Called whenever the timer LEAVES a phase (advance, skip, stop, finish):
 // if it was a work phase with taps, the set is saved before the count resets.
-function commitCurrentReps() {
+async function commitCurrentReps() {
   if (!timerQueue) { repTapCount = 0; return; }
   const p = timerQueue[timerIndex];
   if (p && p.phase === "work" && repTapCount > 0) {
     const rec = { d: dateKey(), ex: p.exerciseName, reps: repTapCount, ts: Date.now() };
     repHistory.push(rec);
-    saveRepHistory();
+    await saveRepHistory();
     sessionRepLog.push(rec);
   }
   repTapCount = 0;
 }
 
-function getTimerableItemsForDay(day) { return getDayItems(day).filter((it) => it.type === "workout" && it.timerSets && it.timerSets.length); }
+async function getTimerableItemsForDay(day) {
+  const items = await getDayItems(day);
+  return items.filter((it) => it.type === "workout" && it.timerSets && it.timerSets.length);
+}
 
 // Build the phase queue: get-ready before every exercise, rest between sets,
 // rest + get-ready between exercises, NO pointless rest after the final set.
@@ -1218,7 +1430,7 @@ function startCustomTimer(ct) { startTimerQueue(buildCustomQueue(ct)); }
 // Wall-clock based tick: immune to interval throttling, catches up after
 // background suspension, and only touches the DOM it needs to (a full
 // re-render every second used to wipe anything you were typing on other tabs).
-function tickTimer() {
+async function tickTimer() {
   if (!timerRunning || !timerQueue) return;
   const now = Date.now();
   let rem = Math.ceil((phaseEndsAt - now) / 1000);
@@ -1230,10 +1442,10 @@ function tickTimer() {
     return;
   }
   // One or more phases elapsed — save any tapped reps, then advance and catch up.
-  commitCurrentReps();
+  await commitCurrentReps();
   let i = timerIndex, ends = phaseEndsAt;
   while (true) {
-    if (i >= timerQueue.length - 1) { finishWorkout(); return; }
+    if (i >= timerQueue.length - 1) { await finishWorkout(); return; }
     i++;
     ends += timerQueue[i].durationSec * 1000;
     rem = Math.ceil((ends - now) / 1000);
@@ -1251,8 +1463,8 @@ function updateTimerNumber() {
     el.classList.toggle("endingSoon", timerRemaining <= 3);
   }
 }
-function finishWorkout() {
-  commitCurrentReps();
+async function finishWorkout() {
+  await commitCurrentReps();
   clearInterval(timerIntervalId);
   timerIntervalId = null;
   timerRunning = false; timerFinished = true;
@@ -1277,10 +1489,10 @@ function pauseResumeTimer() {
   }
   render();
 }
-function skipPhase() {
+async function skipPhase() {
   if (!timerQueue) return;
-  commitCurrentReps();
-  if (timerIndex >= timerQueue.length - 1) { finishWorkout(); return; }
+  await commitCurrentReps();
+  if (timerIndex >= timerQueue.length - 1) { await finishWorkout(); return; }
   timerIndex += 1;
   timerRemaining = timerQueue[timerIndex].durationSec;
   phaseEndsAt = Date.now() + timerRemaining * 1000;
@@ -1288,8 +1500,8 @@ function skipPhase() {
   playPhaseCue(timerQueue[timerIndex]);
   render();
 }
-function stopTimer() {
-  commitCurrentReps(); // sets done before stopping still count
+async function stopTimer() {
+  await commitCurrentReps(); // sets done before stopping still count
   clearInterval(timerIntervalId);
   timerIntervalId = null;
   releaseWakeLockIfIdle(); // a water/routine schedule may still be holding the screen
@@ -1338,7 +1550,7 @@ function recentRepsHtml() {
   return `<div class="sectionLabel">Recent reps</div><div class="statCard">${parts.join("")}<div class="statSub" style="margin-top:8px">Counted with the TAP·REP button during work sets — saved automatically, so you know exactly what to beat next session.</div></div>`;
 }
 
-function timerHTML() {
+async function timerHTML() {
   if (timerFinished) {
     const sessionHtml = sessionRepLog.length
       ? `<div class="sessionRepList">${groupRepsByExercise(sessionRepLog).map((g) => `<div><b>${escapeHtml(g.ex)}</b> — ${g.sets.join(" / ")} reps</div>`).join("")}<div class="statSub" style="margin-top:6px">Saved to your rep history.</div></div>`
@@ -1387,7 +1599,7 @@ function timerHTML() {
   }
 
   const day = timerSelectedDay;
-  const items = getTimerableItemsForDay(day);
+  const items = await getTimerableItemsForDay(day);
   const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === day ? "active" : ""}" data-action="timer-day" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
   const buckets = new Set(items.map((it) => timeBucket(it.time)));
   let lastBucket = null;
@@ -1465,8 +1677,8 @@ function buildSchedQueueFromItems(items, nowMs) {
   else if (nowMs > end) queue.forEach((p) => (p.at += DAYMS));
   return { queue, noTime: items.length - timed.length, wraps: dayOffset > 0 };
 }
-function schedSourceItems(st, day) {
-  const all = getDayItems(day || st.day);
+async function schedSourceItems(st, day) {
+  const all = await getDayItems(day || st.day);
   return st.kind === "water" ? all.filter((it) => it.type === "water") : all;
 }
 function fmtHMS(sec) {
@@ -1492,8 +1704,8 @@ function cueRoutineItem() { tone(587, 110); tone(880, 200, 0.13); }  // routine 
 function anyWakeConsumers() { return (timerQueue && timerRunning) || waterSched.running || rtSched.running; }
 function releaseWakeLockIfIdle() { if (!anyWakeConsumers()) releaseWakeLock(); }
 
-function schedStart(st) {
-  const built = buildSchedQueueFromItems(schedSourceItems(st), Date.now());
+async function schedStart(st) {
+  const built = buildSchedQueueFromItems(await schedSourceItems(st), Date.now());
   if (!built.queue.length) { showAlert("Nothing to schedule", `${st.day} has no ${st.kind === "water" ? "water items" : "items"} with a set time.`); return; }
   ensureAudioCtx();
   const now = Date.now();
@@ -1599,10 +1811,10 @@ function schedDoneHtml(st) {
     <div style="font-size:13px;color:#a59b8a;margin-bottom:18px">${doneN} announced${missN ? ` · ${missN} missed` : ""}${st.kind === "water" ? " — good hydration." : " — day done."}</div>
     <button class="startBtn" data-action="${st.kind}-done">Done</button></div>`;
 }
-function schedIdleHtml(st) {
+async function schedIdleHtml(st) {
   const day = st.day;
   const dayTabsHtml = DAYS.map((d) => `<button class="dayTab ${d === day ? "active" : ""}" data-action="${st.kind}-day" data-day="${d}">${d.slice(0, 3)}</button>`).join("");
-  const built = buildSchedQueueFromItems(schedSourceItems(st, day), Date.now());
+  const built = buildSchedQueueFromItems(await schedSourceItems(st, day), Date.now());
   const q = built.queue;
   let body;
   if (!q.length) {
@@ -1629,28 +1841,37 @@ function schedIdleHtml(st) {
     <div class="dayTabs">${dayTabsHtml}</div>
     ${body}`;
 }
-function waterHTML() {
+async function waterHTML() {
   if (waterSched.running && waterSched.queue) return schedRunningHtml(waterSched);
   if (waterSched.finished) return schedDoneHtml(waterSched);
-  return schedIdleHtml(waterSched);
+  return await schedIdleHtml(waterSched);
 }
-function routineTimerHTML() {
+async function routineTimerHTML() {
   if (rtSched.running && rtSched.queue) return schedRunningHtml(rtSched);
   if (rtSched.finished) return schedDoneHtml(rtSched);
-  return schedIdleHtml(rtSched);
+  return await schedIdleHtml(rtSched);
 }
 
 // ---------- Macros tab ----------
 let foodDBCache = null;
-function loadFoodDB() {
+async function loadFoodDB() {
   if (foodDBCache) return foodDBCache;
-  try { foodDBCache = JSON.parse(localStorage.getItem("foodDB") || "{}"); } catch (e) { foodDBCache = {}; }
+  try {
+    const raw = await NativeDB.get("foodDB");
+    foodDBCache = JSON.parse(raw || "{}");
+  } catch (e) { foodDBCache = {}; }
   if (!foodDBCache || typeof foodDBCache !== "object") foodDBCache = {};
   return foodDBCache;
 }
-function saveFoodDB(db) { foodDBCache = db; try { localStorage.setItem("foodDB", JSON.stringify(db)); } catch (e) {} }
-function loadFoodLog(dk) { try { const v = JSON.parse(localStorage.getItem("foodLog:" + dk) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
-function saveFoodLog(dk, arr) { try { localStorage.setItem("foodLog:" + dk, JSON.stringify(arr)); } catch (e) {} }
+function saveFoodDB(db) { foodDBCache = db; try { NativeDB.set("foodDB", JSON.stringify(db)); } catch (e) {} }
+async function loadFoodLog(dk) {
+  try {
+    const raw = await NativeDB.get("foodLog:" + dk);
+    const v = JSON.parse(raw || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch (e) { return []; }
+}
+async function saveFoodLog(dk, arr) { try { await NativeDB.set("foodLog:" + dk, JSON.stringify(arr)); } catch (e) {} }
 function slugify(name) { return "manual_" + name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") + "_" + Date.now().toString(36).slice(-4); }
 function computeTotals(entries) { return entries.reduce((acc, e) => ({ kcal: acc.kcal + (e.kcal || 0), protein: acc.protein + (e.protein || 0), carbs: acc.carbs + (e.carbs || 0), fat: acc.fat + (e.fat || 0) }), { kcal: 0, protein: 0, carbs: 0, fat: 0 }); }
 
@@ -1659,8 +1880,8 @@ function closeModal() { macroModal = null; render(); }
 function openManualEntry(prefill) { manualForm = Object.assign({ barcode: "", name: "", brand: "", kcal: "", protein: "", carbs: "", fat: "", grams: "100", editingExisting: false, existingKey: null, fromConfirm: false }, prefill || {}); macroModal = "manual"; render(); }
 function openSearch() { macroModal = "search"; searchQuery = ""; render(); }
 function openConfirm(product) { confirmProduct = product; confirmGrams = "100"; macroModal = "confirmLog"; render(); }
-function editFoodEntry(key) {
-  const db = loadFoodDB(); const p = db[key]; if (!p) return;
+async function editFoodEntry(key) {
+  const db = await loadFoodDB(); const p = db[key]; if (!p) return;
   openManualEntry({ barcode: p.barcode || "", name: p.name, brand: p.brand || "", kcal: String(p.kcal ?? ""), protein: String(p.protein ?? ""), carbs: String(p.carbs ?? ""), fat: String(p.fat ?? ""), grams: "100", editingExisting: true, existingKey: key });
 }
 async function fetchOFF(barcode) {
@@ -1676,12 +1897,12 @@ async function fetchOFF(barcode) {
   } catch (e) { return null; }
 }
 async function lookupBarcode(code) {
-  const db = loadFoodDB();
+  const db = await loadFoodDB();
   if (db[code]) { openConfirm(db[code]); return; }
-  if (navigator.onLine) { const product = await fetchOFF(code); if (product) { db[code] = product; saveFoodDB(db); openConfirm(product); return; } }
+  if (navigator.onLine) { const product = await fetchOFF(code); if (product) { db[code] = product; await saveFoodDB(db); openConfirm(product); return; } }
   openManualEntry({ barcode: code });
 }
-function saveManualForm() {
+async function saveManualForm() {
   const f = manualForm;
   const name = (document.getElementById("mf_name")?.value || f.name || "").trim();
   if (!name) return;
@@ -1690,15 +1911,15 @@ function saveManualForm() {
   const protein = parseFloat(document.getElementById("mf_protein").value) || 0;
   const carbs = parseFloat(document.getElementById("mf_carbs").value) || 0;
   const fat = parseFloat(document.getElementById("mf_fat").value) || 0;
-  const db = loadFoodDB();
+  const db = await loadFoodDB();
   const key = f.existingKey || f.barcode || slugify(name);
   const prevLastUsed = db[key] && db[key].lastUsed;
   const entry = { key, barcode: f.barcode || null, name, brand, kcal, protein, carbs, fat, source: f.barcode ? "off-corrected" : "manual", updated: Date.now() };
   if (prevLastUsed) entry.lastUsed = prevLastUsed;
-  db[key] = entry; saveFoodDB(db);
+  db[key] = entry; await saveFoodDB(db);
   if (!f.editingExisting) {
     const grams = parseFloat(document.getElementById("mf_grams").value) || 100;
-    addLogEntry(entry, grams);
+    await addLogEntry(entry, grams);
     macroModal = null;
   } else if (f.fromConfirm) {
     openConfirm(entry); // came from the log screen — go back there with the corrected macros
@@ -1708,37 +1929,40 @@ function saveManualForm() {
   }
   render();
 }
-function addLogEntry(product, grams) {
-  const dk = foodDateKey(); const log = loadFoodLog(dk); const factor = grams / 100;
+async function addLogEntry(product, grams) {
+  const dk = foodDateKey(); const log = await loadFoodLog(dk); const factor = grams / 100;
   log.push({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: product.name, grams, kcal: Math.round((product.kcal || 0) * factor), protein: round1(product.protein * factor), carbs: round1(product.carbs * factor), fat: round1(product.fat * factor), time: new Date().toISOString() });
-  saveFoodLog(dk, log);
+  await saveFoodLog(dk, log);
   if (product.key) { // remember for the quick-add row
-    const db = loadFoodDB();
-    if (db[product.key]) { db[product.key].lastUsed = Date.now(); saveFoodDB(db); }
+    const db = await loadFoodDB();
+    if (db[product.key]) { db[product.key].lastUsed = Date.now(); await saveFoodDB(db); }
   }
 }
-function confirmLogSubmit() { const grams = parseFloat(document.getElementById("cl_grams").value) || 100; addLogEntry(confirmProduct, grams); macroModal = null; render(); }
-function deleteLogEntry(id) { const dk = foodDateKey(); let log = loadFoodLog(dk); log = log.filter((e) => e.id !== id); saveFoodLog(dk, log); render(); }
+async function confirmLogSubmit() { const grams = parseFloat(document.getElementById("cl_grams").value) || 100; await addLogEntry(confirmProduct, grams); macroModal = null; render(); }
+async function deleteLogEntry(id) { const dk = foodDateKey(); let log = await loadFoodLog(dk); log = log.filter((e) => e.id !== id); await saveFoodLog(dk, log); render(); }
 
 // ---------- Body-weight log ----------
 let weightLogCache = null;
-function loadWeightLog() {
+async function loadWeightLog() {
   if (weightLogCache) return weightLogCache;
-  try { weightLogCache = JSON.parse(localStorage.getItem("weightLog") || "{}"); } catch (e) { weightLogCache = {}; }
+  try {
+    const raw = await NativeDB.get("weightLog");
+    weightLogCache = JSON.parse(raw || "{}");
+  } catch (e) { weightLogCache = {}; }
   if (!weightLogCache || typeof weightLogCache !== "object") weightLogCache = {};
   return weightLogCache;
 }
-function saveWeightLog() { try { localStorage.setItem("weightLog", JSON.stringify(weightLogCache || {})); } catch (e) {} }
-function saveWeightValue(raw) {
+async function saveWeightLog() { try { await NativeDB.set("weightLog", JSON.stringify(weightLogCache || {})); } catch (e) {} }
+async function saveWeightValue(raw) {
   const v = parseFloat(String(raw).replace(",", "."));
   if (isNaN(v) || v < 20 || v > 400) { showAlert("Couldn't save", "Enter your weight as a number in kg, e.g. 52.5"); return; }
-  const wl = loadWeightLog();
+  const wl = await loadWeightLog();
   wl[dateKey()] = Math.round(v * 10) / 10;
-  saveWeightLog();
+  await saveWeightLog();
   render();
 }
-function weightStats() {
-  const wl = loadWeightLog();
+async function weightStats() {
+  const wl = await loadWeightLog();
   const keys = Object.keys(wl).filter((k) => typeof wl[k] === "number").sort();
   if (!keys.length) return null;
   const now = Date.now();
@@ -1766,8 +1990,8 @@ function sparklineSvg(series) {
   const pts = series.map((v, i) => `${((i / (series.length - 1)) * w).toFixed(1)},${(h - pad - ((v - min) / span) * (h - 2 * pad)).toFixed(1)}`).join(" ");
   return `<div class="sparkWrap"><svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#e8a23a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><div class="statSub">${min.toFixed(1)} – ${max.toFixed(1)} kg · last ${series.length} entries</div></div>`;
 }
-function weightCardHtml() {
-  const st = weightStats();
+async function weightCardHtml() {
+  const st = await weightStats();
   let inner;
   if (!st) {
     inner = `<div class="statSub">No entries yet. Weigh in at the same point in your day (e.g. right after waking) — the weekly average is the number that matters, not any single reading.</div>`;
@@ -1783,17 +2007,18 @@ function weightCardHtml() {
       <div class="statSub">last logged ${st.latestKey === dateKey() ? "today" : niceDay(st.latestKey)}${st.avg7 != null ? ` · 7-day avg ${st.avg7.toFixed(1)} kg` : ""}</div>
       ${sparklineSvg(st.series)}`;
   }
-  const hasToday = loadWeightLog()[dateKey()] != null;
+  const weightLog = await loadWeightLog();
+  const hasToday = weightLog[dateKey()] != null;
   return `<div class="sectionLabel">Body weight</div><div class="statCard">${inner}<button class="smallBtn" style="width:100%;margin-top:10px" data-action="log-weight">${hasToday ? "Update today's weight" : "Log today's weight"}</button></div>`;
 }
 
 // ---------- Macro history (the per-day logs were always saved — now they're shown) ----------
-function historyHtml() {
+async function historyHtml() {
   const rows = [];
   let sum7 = { k: 0, p: 0, n: 0 }, sum30 = { k: 0, p: 0, n: 0 };
   for (let i = 0; i < 30; i++) {
     const key = nutritionDayKey(i);
-    const log = loadFoodLog(key);
+    const log = await loadFoodLog(key);
     const has = log.length > 0;
     if (has) {
       const t = computeTotals(log);
@@ -1821,8 +2046,8 @@ function macroCardHtml(val, label, target) {
   return `<div class="macroCard"><div class="macroCardVal${hit ? " hit" : ""}">${val}</div><div class="macroCardLabel">${label}</div>${target ? `<div class="macroCardTarget">/ ${target}</div>` : ""}</div>`;
 }
 
-function searchResultsHtml() {
-  const db = loadFoodDB();
+async function searchResultsHtml() {
+  const db = await loadFoodDB();
   const q = searchQuery.toLowerCase();
   const results = Object.values(db).filter((p) => !q || p.name.toLowerCase().includes(q) || (p.brand || "").toLowerCase().includes(q)).slice(0, 40);
   return results.length
@@ -1862,11 +2087,37 @@ function saveTargetsFromForm() {
   closeModal();
 }
 
-function macrosHTML() {
+function sleepTrendHtml() {
+  const rows = [];
+  for (let i = 0; i < 7; i++) {
+    const key = nutritionDayKey(i);
+    const val = sleepLog[key];
+    const emoji = val === 1 ? '😫' : val === 2 ? '🥱' : val === 3 ? '😐' : val === 4 ? '🙂' : val === 5 ? '😎' : '<span style="color:#555">—</span>';
+    rows.push(`<div class="histRow"><span class="d">${i === 0 ? "Today" : niceDay(key)}</span><span>${emoji}</span></div>`);
+  }
+  return `<div class="sectionLabel">Sleep quality</div><div class="statCard">${rows.join("")}</div>`;
+}
+
+function exerciseTrendHtml() {
+  if (!repHistory.length) return "";
+  const bests = {};
+  repHistory.forEach(r => {
+    if (!bests[r.ex] || r.reps > bests[r.ex].reps) {
+      bests[r.ex] = { reps: r.reps, date: r.d };
+    }
+  });
+  const items = Object.entries(bests).sort((a,b) => b[1].reps - a[1].reps).slice(0, 5);
+  return `<div class="sectionLabel">All-time bests</div><div class="statCard">
+    ${items.map(([ex, b]) => `<div class="histRow"><span class="d">${escapeHtml(ex)}</span><b>${b.reps} reps</b></div>`).join("")}
+    <div class="statSub" style="margin-top:8px">Your personal records across all sessions. Keep pushing for that extra rep.</div>
+  </div>`;
+}
+
+async function macrosHTML() {
   const dk = foodDateKey();
-  const log = loadFoodLog(dk);
+  const log = await loadFoodLog(dk);
   const totals = computeTotals(log);
-  const db = loadFoodDB();
+  const db = await loadFoodDB();
 
   let modalHtml = "";
   if (macroModal === "options") {
@@ -1887,7 +2138,7 @@ function macrosHTML() {
     modalHtml = `<div class="sheet" data-action="modal-backdrop"><div class="sheetInner"><button class="sheetClose" data-action="modal-close">✕</button>
       <div class="sheetTitle">Search my foods</div>
       <input class="formInput" data-input="search" placeholder="Search by name or brand" value="${escapeHtml(searchQuery)}" />
-      <div class="searchResults" id="searchResults">${searchResultsHtml()}</div>
+      <div class="searchResults" id="searchResults">${await searchResultsHtml()}</div>
     </div></div>`;
   } else if (macroModal === "confirmLog" && confirmProduct) {
     const p = confirmProduct;
@@ -1931,8 +2182,10 @@ function macrosHTML() {
     ${quickAddChipsHtml(db)}
     <button class="addFoodBtn" data-action="add-food">+ Add food</button>
     ${log.length ? log.slice().reverse().map((e) => `<div class="foodItem"><div><div class="foodItemName">${escapeHtml(e.name)}</div><div class="foodItemMacros">${e.grams}g · ${e.kcal} kcal · P${e.protein} C${e.carbs} F${e.fat}</div></div><button class="foodDelBtn" data-action="del-log" data-id="${escapeHtml(e.id)}">×</button></div>`).join("") : `<div class="emptyNote">Nothing logged yet today.</div>`}
-    ${weightCardHtml()}
-    ${historyHtml()}
+    ${await weightCardHtml()}
+    ${sleepTrendHtml()}
+    ${exerciseTrendHtml()}
+    ${await historyHtml()}
     <div class="exportRow">
       <button class="smallBtn" data-action="export-data">Export data</button>
       <button class="smallBtn" data-action="import-click">Import data</button>
@@ -1944,38 +2197,79 @@ function macrosHTML() {
 }
 
 // ---------- Export / import ----------
-function exportData() {
-  const data = { exportedAt: new Date().toISOString(), version: 9, foodDB: loadFoodDB(), customTimers, foodLogs: {}, routineProfiles: loadRoutineStore(), routineChecks: {}, weightLog: loadWeightLog(), macroTargets, repHistory, timerSoundMode: soundMode };
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith("foodLog:")) data.foodLogs[k] = JSON.parse(localStorage.getItem(k));
-      if (k && k.startsWith("routine:")) data.routineChecks[k] = JSON.parse(localStorage.getItem(k));
+async function exportData() {
+  const data = {
+    exportedAt: new Date().toISOString(),
+    version: 10,
+    foodDB: await loadFoodDB(),
+    customTimers,
+    foodLogs: {},
+    routineProfiles: await loadRoutineStore(),
+    routineChecks: {},
+    weightLog: await loadWeightLog(),
+    macroTargets,
+    repHistory,
+    timerSoundMode: soundMode,
+    sleepLog: await NativeDB.get("sleepLog").then(v => JSON.parse(v || "{}"))
+  };
+
+  const allKeys = await NativeDB.getAllKeys();
+  for (const k of allKeys) {
+    if (k.startsWith("foodLog:")) {
+      const val = await NativeDB.get(k);
+      if (val) data.foodLogs[k] = JSON.parse(val);
     }
-  } catch (e) {}
+    if (k.startsWith("routine:")) {
+      const val = await NativeDB.get(k);
+      if (val) data.routineChecks[k] = JSON.parse(val);
+    }
+  }
+
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url; a.download = `routine-data-${dateKey()}.json`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
 }
-// Factored out of the FileReader callback so imports are validated in one
-// place (and testable). Each section is type-checked before it touches storage.
-function applyImportedData(data) {
+
+async function applyImportedData(data) {
   if (!data || typeof data !== "object") throw new Error("bad file");
-  if (data.foodDB && typeof data.foodDB === "object") saveFoodDB(Object.assign(loadFoodDB(), data.foodDB));
+
+  if (data.foodDB && typeof data.foodDB === "object") {
+    const currentDB = await loadFoodDB();
+    await saveFoodDB(Object.assign(currentDB, data.foodDB));
+  }
+
   if (data.foodLogs && typeof data.foodLogs === "object") {
-    Object.keys(data.foodLogs).forEach((k) => { if (k.startsWith("foodLog:") && Array.isArray(data.foodLogs[k])) localStorage.setItem(k, JSON.stringify(data.foodLogs[k])); });
+    for (const k of Object.keys(data.foodLogs)) {
+      if (k.startsWith("foodLog:") && Array.isArray(data.foodLogs[k])) {
+        await NativeDB.set(k, JSON.stringify(data.foodLogs[k]));
+      }
+    }
   }
+
   if (data.routineChecks && typeof data.routineChecks === "object") {
-    Object.keys(data.routineChecks).forEach((k) => { if (k.startsWith("routine:") && data.routineChecks[k] && typeof data.routineChecks[k] === "object") localStorage.setItem(k, JSON.stringify(data.routineChecks[k])); });
+    for (const k of Object.keys(data.routineChecks)) {
+      if (k.startsWith("routine:") && data.routineChecks[k] && typeof data.routineChecks[k] === "object") {
+        await NativeDB.set(k, JSON.stringify(data.routineChecks[k]));
+      }
+    }
   }
-  if (data.routineProfiles && typeof data.routineProfiles === "object" && data.routineProfiles.profiles && typeof data.routineProfiles.profiles === "object") saveRoutineStore(data.routineProfiles);
-  if (Array.isArray(data.customTimers)) { customTimers = data.customTimers; saveCustomTimers(); }
+
+  if (data.routineProfiles && typeof data.routineProfiles === "object" && data.routineProfiles.profiles && typeof data.routineProfiles.profiles === "object") {
+    await saveRoutineStore(data.routineProfiles);
+  }
+
+  if (Array.isArray(data.customTimers)) {
+    customTimers = data.customTimers;
+    await saveCustomTimers();
+  }
+
   if (data.weightLog && typeof data.weightLog === "object") {
-    const wl = loadWeightLog();
+    const wl = await loadWeightLog();
     Object.keys(data.weightLog).forEach((k) => { if (typeof data.weightLog[k] === "number") wl[k] = data.weightLog[k]; });
-    saveWeightLog();
+    await saveWeightLog();
   }
+
   if (data.macroTargets && typeof data.macroTargets === "object") {
     const t = data.macroTargets;
     macroTargets = {
@@ -1983,26 +2277,41 @@ function applyImportedData(data) {
       protein: typeof t.protein === "number" && t.protein > 0 ? Math.round(t.protein) : null,
       cutoff: [0, 4, 12].includes(t.cutoff) ? t.cutoff : 0,
     };
-    saveTargets();
+    await saveTargets();
   }
+
+  if (data.sleepLog && typeof data.sleepLog === "object") {
+    const currentSleep = await NativeDB.get("sleepLog").then(v => JSON.parse(v || "{}"));
+    await NativeDB.set("sleepLog", JSON.stringify(Object.assign(currentSleep, data.sleepLog)));
+  }
+
   if (Array.isArray(data.repHistory)) {
     const existingTs = new Set(repHistory.map((r) => r.ts));
     data.repHistory.forEach((r) => {
       if (r && typeof r === "object" && typeof r.reps === "number" && typeof r.ex === "string" && typeof r.d === "string" && !existingTs.has(r.ts)) repHistory.push(r);
     });
     repHistory.sort((a, b) => (a.ts || 0) - (b.ts || 0));
-    saveRepHistory();
+    await saveRepHistory();
   }
-  if (["voice", "beep", "off"].includes(data.timerSoundMode)) { soundMode = data.timerSoundMode; try { localStorage.setItem("timerSoundMode", soundMode); } catch (e) {} }
-  loadChecked();
+
+  if (["voice", "beep", "off"].includes(data.timerSoundMode)) {
+    soundMode = data.timerSoundMode;
+    try { localStorage.setItem("timerSoundMode", soundMode); } catch (e) {}
+  }
+
+  await loadChecked();
+  render();
 }
 function importData(file) {
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
-      applyImportedData(JSON.parse(reader.result));
+      await applyImportedData(JSON.parse(reader.result));
       showAlert("Import complete", "Your data has been loaded.");
-    } catch (e) { showAlert("Couldn't import", "That file doesn't look like a valid export."); }
+    } catch (e) {
+      console.error("Import error:", e);
+      showAlert("Couldn't import", "That file doesn't look like a valid export.");
+    }
   };
   reader.readAsText(file);
 }
@@ -2054,10 +2363,10 @@ function closeScanner() { stopScanner(); render(); }
 const ACTIONS = {
   "nav-tab": (el) => setTab(el.dataset.tab),
   // Routine
-  "select-day": (el) => selectDay(el.dataset.day),
-  "toggle-check": (el) => toggle(Number(el.dataset.idx)),
+  "select-day": async (el) => { await selectDay(el.dataset.day); },
+  "toggle-check": async (el) => { await toggle(Number(el.dataset.idx)); },
   "toggle-expand": (el) => toggleExpand(el.dataset.key),
-  "reset-day": () => resetDay(),
+  "reset-day": async () => { await resetDay(); },
   "edit-toggle": () => { editMode = !editMode; render(); },
   "add-item": () => openAddItemForm(),
   "edit-item": (el) => openEditItemForm(Number(el.dataset.idx)),
@@ -2069,19 +2378,30 @@ const ACTIONS = {
   "item-form-delete": () => { const idx = itemFormDraft.index; closeItemForm(); deleteItemConfirm(idx); },
   "manage-close": () => { manageSheetOpen = false; aiPanelOpen = false; render(); },
   "manage-backdrop": (el, e) => { if (e.target === el) { manageSheetOpen = false; aiPanelOpen = false; render(); } },
-  "switch-profile": (el) => { switchProfile(el.dataset.name); manageSheetOpen = false; render(); },
-  "new-blank": () => showPrompt("Name for the new blank routine:", "My Routine", (name) => { if (name && name.trim()) { createBlankProfile(name.trim()); manageSheetOpen = false; } }),
-  "save-as": () => showPrompt("Save current routine as:", loadRoutineStore().activeProfile + " copy", (name) => { if (name && name.trim()) { saveAsNewProfile(name.trim()); manageSheetOpen = false; } }),
-  "restore-original": () => showConfirm("Restore Ken's original routine?", "This won't affect your other saved routines.", () => { restoreOriginal(); manageSheetOpen = false; }),
-  "delete-profile": () => showConfirm("Delete the currently active routine?", "This can't be undone.", () => { deleteActiveProfile(); manageSheetOpen = false; }, true),
+  "switch-profile": async (el) => { await switchProfile(el.dataset.name); manageSheetOpen = false; render(); },
+  "new-blank": () => showPrompt("Name for the new blank routine:", "My Routine", async (name) => { if (name && name.trim()) { await createBlankProfile(name.trim()); manageSheetOpen = false; render(); } }),
+  "save-as": () => showPrompt("Save current routine as:", "Routine Copy", async (name) => { if (name && name.trim()) { await saveAsNewProfile(name.trim()); manageSheetOpen = false; render(); } }),
+  "restore-original": () => showConfirm("Restore Ken's original routine?", "This won't affect your other saved routines.", async () => { await restoreOriginal(); manageSheetOpen = false; render(); }),
+  "delete-profile": () => showConfirm("Delete the currently active routine?", "This can't be undone.", async () => { await deleteActiveProfile(); manageSheetOpen = false; render(); }, true),
   "ai-toggle": () => { aiPanelOpen = !aiPanelOpen; render(); },
   "copy-prompt": (el) => {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(AI_PROMPT_TEMPLATE).then(() => { el.textContent = "Copied!"; setTimeout(() => { const b = document.getElementById("copyPromptBtn"); if (b) b.textContent = "Copy prompt"; }, 1500); }).catch(() => { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); });
     } else { showAlert("Couldn't copy automatically", "Select the text above and copy it manually instead."); }
   },
-  "import-ai": () => importAiRoutine(),
-  "reset-all": () => showConfirm("Reset ALL app data?", "This clears every routine, your food log, weight log, rep history and custom timers saved in this browser. This can't be undone.", () => { try { localStorage.clear(); } catch (e) {} location.reload(); }, true),
+  "import-ai": async () => { await importAiRoutine(); },
+  "log-sleep": async (el) => { await logSleepQuality(Number(el.dataset.val)); },
+  "request-ignore-battery": async () => { await requestIgnoreBattery(); },
+  "reset-all": () => showConfirm("Reset ALL app data?", "This clears every routine, your food log, weight log, rep history and custom timers saved in this browser. This can't be undone.", async () => {
+    try {
+        if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Database) {
+            const res = await window.Capacitor.Plugins.Database.getAllKeys();
+            for (const k of res.keys) await NativeDB.remove(k);
+        }
+        localStorage.clear();
+    } catch (e) {}
+    location.reload();
+  }, true),
   // Dialogs
   "prompt-ok": () => { const inp = document.getElementById("promptInput"); const val = inp ? inp.value : ""; const cb = promptModal && promptModal.onConfirm; promptModal = null; if (cb) cb(val); render(); },
   "prompt-cancel": () => { promptModal = null; render(); },
@@ -2089,7 +2409,11 @@ const ACTIONS = {
   "confirm-cancel": () => { confirmModal = null; render(); },
   // Timer
   "timer-day": (el) => selectTimerDay(el.dataset.day),
-  "timer-item": (el) => { const items = getTimerableItemsForDay(timerSelectedDay); const it = items[Number(el.dataset.idx)]; if (it) selectTimerItem(it); },
+  "timer-item": async (el) => {
+    const items = await getTimerableItemsForDay(timerSelectedDay);
+    const it = items[Number(el.dataset.idx)];
+    if (it) selectTimerItem(it);
+  },
   "run-custom": (el) => { const ct = customTimers[Number(el.dataset.idx)]; if (ct) startCustomTimer(ct); },
   "new-custom-toggle": () => { showCustomForm = !showCustomForm; render(); },
   "save-custom": () => saveCustomFromForm(),
@@ -2097,18 +2421,18 @@ const ACTIONS = {
   "start-preview": () => startPreviewTimer(),
   "sound-toggle": () => cycleSoundMode(),
   "pause-resume": () => pauseResumeTimer(),
-  "skip-phase": () => skipPhase(),
-  "stop-timer": () => stopTimer(),
+  "skip-phase": async () => { await skipPhase(); },
+  "stop-timer": async () => { await stopTimer(); },
   "rep-tap": () => tapRep(),
   "timer-done": () => finishDone(),
   // Water & Routine schedule timers
   "water-day": (el) => { waterSched.day = el.dataset.day; render(); },
-  "water-start": () => schedStart(waterSched),
+  "water-start": async () => { await schedStart(waterSched); },
   "water-stop": () => showConfirm("Stop the water schedule?", "No more water prompts will fire this shift.", () => schedStop(waterSched)),
   "water-done": () => schedReset(waterSched),
   "water-test": () => { ensureAudioCtx(); cueWater(); vibrate([220, 90, 220]); speak("Voice check. Drink 1 cup water."); },
   "rt-day": (el) => { rtSched.day = el.dataset.day; render(); },
-  "rt-start": () => schedStart(rtSched),
+  "rt-start": async () => { await schedStart(rtSched); },
   "rt-stop": () => showConfirm("Stop the routine timer?", "No more routine prompts will fire today.", () => schedStop(rtSched)),
   "rt-done": () => schedReset(rtSched),
   "rt-test": () => { ensureAudioCtx(); cueRoutineItem(); vibrate([220, 90, 220]); speak("Voice check. This is your routine timer."); },
@@ -2116,14 +2440,14 @@ const ACTIONS = {
   "add-food": () => openAddFoodSheet(),
   "open-targets": () => { macroModal = "targets"; render(); },
   "targets-save": () => saveTargetsFromForm(),
-  "log-weight": () => {
-    const wl = loadWeightLog();
+  "log-weight": async () => {
+    const wl = await loadWeightLog();
     const existing = wl[dateKey()];
-    showPrompt("Body weight (kg):", existing != null ? String(existing) : "", (v) => { if (v != null && String(v).trim() !== "") saveWeightValue(v); });
+    showPrompt("Body weight (kg):", existing != null ? String(existing) : "", async (v) => { if (v != null && String(v).trim() !== "") await saveWeightValue(v); });
   },
-  "quick-add": (el) => { const p = loadFoodDB()[el.dataset.key]; if (p) openConfirm(p); },
+  "quick-add": async (el) => { const db = await loadFoodDB(); const p = db[el.dataset.key]; if (p) openConfirm(p); },
   "del-log": (el) => deleteLogEntry(el.dataset.id),
-  "export-data": () => exportData(),
+  "export-data": async () => { await exportData(); },
   "import-click": () => { const f = document.getElementById("importFile"); if (f) f.click(); },
   "modal-close": () => closeModal(),
   "modal-backdrop": (el, e) => { if (e.target === el) closeModal(); },
@@ -2131,9 +2455,9 @@ const ACTIONS = {
   "opt-search": () => openSearch(),
   "opt-manual": () => openManualEntry(null),
   "mf-save": () => saveManualForm(),
-  "select-food": (el) => { const p = loadFoodDB()[el.dataset.key]; if (p) openConfirm(p); },
+  "select-food": async (el) => { const db = await loadFoodDB(); const p = db[el.dataset.key]; if (p) openConfirm(p); },
   "edit-food": (el) => editFoodEntry(el.dataset.key),
-  "cl-save": () => confirmLogSubmit(),
+  "cl-save": async () => { await confirmLogSubmit(); },
   "cl-edit": () => {
     const p = confirmProduct; if (!p) return;
     openManualEntry({ barcode: p.barcode || "", name: p.name, brand: p.brand || "", kcal: String(p.kcal ?? ""), protein: String(p.protein ?? ""), carbs: String(p.carbs ?? ""), fat: String(p.fat ?? ""), editingExisting: true, existingKey: p.key, fromConfirm: true });
@@ -2145,12 +2469,30 @@ const ACTIONS = {
 const INPUTS = {
   // Typing in search only re-renders the results list — the input itself is
   // never rebuilt, so focus and the caret stay put (no more restore hack).
-  "search": (el) => { searchQuery = el.value; const box = document.getElementById("searchResults"); if (box) box.innerHTML = searchResultsHtml(); },
+  "search": async (el) => { searchQuery = el.value; const box = document.getElementById("searchResults"); if (box) box.innerHTML = await searchResultsHtml(); },
   "ai-paste": (el) => { aiPasteText = el.value; },
 };
 const CHANGES = {
   "import-file": (el) => { if (el.files && el.files[0]) { importData(el.files[0]); el.value = ""; } },
 };
+
+async function checkBatteryStatus() {
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SystemSettings) {
+    try {
+      const res = await window.Capacitor.Plugins.SystemSettings.isBatteryOptimizationIgnored();
+      batteryOptimized = !res.ignored;
+      render();
+    } catch (e) {}
+  }
+}
+async function requestIgnoreBattery() {
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SystemSettings) {
+    try {
+      await window.Capacitor.Plugins.SystemSettings.requestIgnoreBatteryOptimization();
+      // Status will be re-checked when user returns to app via visibilitychange
+    } catch (e) {}
+  }
+}
 
 // ---------- Shell / nav ----------
 function setTab(t) {
@@ -2162,39 +2504,87 @@ function setTab(t) {
 }
 
 function render() {
-  let body = "";
-  if (activeTab === "routine") body = routineHTML();
-  else if (activeTab === "timer") body = timerHTML();
-  else if (activeTab === "water") body = waterHTML();
-  else if (activeTab === "routinetimer") body = routineTimerHTML();
-  else body = macrosHTML();
+  const currentTab = activeTab; // Capture the tab at the start of this render call
+  (async () => {
+    try {
+      let body = "";
+      if (currentTab === "routine") body = await routineHTML();
+      else if (currentTab === "timer") body = await timerHTML();
+      else if (currentTab === "water") body = await waterHTML();
+      else if (currentTab === "routinetimer") body = await routineTimerHTML();
+      else body = await macrosHTML();
 
-  const timerLive = timerQueue && activeTab !== "timer" ? `<span class="liveDot"></span>` : "";
-  const waterLive = waterSched.running && activeTab !== "water" ? `<span class="liveDot"></span>` : "";
-  const rtLive = rtSched.running && activeTab !== "routinetimer" ? `<span class="liveDot"></span>` : "";
+      // Async Safety: If the user switched tabs while we were awaiting data,
+      // discard this render to avoid overwriting the new tab's UI.
+      if (currentTab !== activeTab) return;
 
-  document.getElementById("app").innerHTML = `
-    <div class="page">${body}</div>
-    <div class="bottomNav">
-      <button class="navBtn ${activeTab === "routine" ? "active" : ""}" data-action="nav-tab" data-tab="routine"><span class="navDot"></span>Routine</button>
-      <button class="navBtn ${activeTab === "timer" ? "active" : ""}" data-action="nav-tab" data-tab="timer"><span class="navDot"></span>Timer${timerLive}</button>
-      <button class="navBtn ${activeTab === "water" ? "active" : ""}" data-action="nav-tab" data-tab="water"><span class="navDot"></span>Water${waterLive}</button>
-      <button class="navBtn ${activeTab === "routinetimer" ? "active" : ""}" data-action="nav-tab" data-tab="routinetimer"><span class="navDot"></span>R. Timer${rtLive}</button>
-      <button class="navBtn ${activeTab === "macros" ? "active" : ""}" data-action="nav-tab" data-tab="macros"><span class="navDot"></span>Macros</button>
-    </div>
-    ${promptModal ? promptModalHtml() : ""}
-    ${confirmModal ? confirmModalHtml() : ""}
-  `;
+      const batteryBanner = (batteryOptimized && activeTab === "routine") ? `<div style="background:#a32c3f;color:#fff;padding:10px 16px;font-size:12px;font-weight:600;margin-bottom:14px;border-radius:10px;line-height:1.4">Battery optimization is ON. Android may kill the app in the background, stopping your timers. <button style="background:#fff;color:#a32c3f;border:none;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:700;margin-top:6px;display:block;cursor:pointer" data-action="request-ignore-battery">Disable optimization</button></div>` : "";
 
-  // Focus the prompt input when a prompt dialog has just been rendered.
-  if (promptModal) { const inp = document.getElementById("promptInput"); if (inp) setTimeout(() => inp.focus(), 0); }
+      const timerLive = timerQueue && activeTab !== "timer" ? `<span class="liveDot"></span>` : "";
+      const waterLive = waterSched.running && activeTab !== "water" ? `<span class="liveDot"></span>` : "";
+      const rtLive = rtSched.running && activeTab !== "routinetimer" ? `<span class="liveDot"></span>` : "";
+
+      const appContainer = document.getElementById("app");
+      if (!appContainer) return;
+
+      appContainer.innerHTML = `
+        <div class="page">${batteryBanner}${body}</div>
+        <div class="bottomNav">
+          <button class="navBtn ${activeTab === "routine" ? "active" : ""}" data-action="nav-tab" data-tab="routine"><span class="navDot"></span>Routine</button>
+          <button class="navBtn ${activeTab === "timer" ? "active" : ""}" data-action="nav-tab" data-tab="timer"><span class="navDot"></span>Timer${timerLive}</button>
+          <button class="navBtn ${activeTab === "water" ? "active" : ""}" data-action="nav-tab" data-tab="water"><span class="navDot"></span>Water${waterLive}</button>
+          <button class="navBtn ${activeTab === "routinetimer" ? "active" : ""}" data-action="nav-tab" data-tab="routinetimer"><span class="navDot"></span>R. Timer${rtLive}</button>
+          <button class="navBtn ${activeTab === "macros" ? "active" : ""}" data-action="nav-tab" data-tab="macros"><span class="navDot"></span>Macros</button>
+        </div>
+        ${promptModal ? promptModalHtml() : ""}
+        ${confirmModal ? confirmModalHtml() : ""}
+      `;
+
+      if (promptModal) { const inp = document.getElementById("promptInput"); if (inp) setTimeout(() => inp.focus(), 0); }
+    } catch (renderErr) {
+      console.error("Render error:", renderErr);
+      const appContainer = document.getElementById("app");
+      if (appContainer) {
+          appContainer.innerHTML = `<div style="padding:20px;color:#c25a5a;background:#161616;min-height:100vh;"><h3>Display Error</h3><p>${escapeHtml(renderErr.message)}</p><pre style="font-size:10px;white-space:pre-wrap;">${escapeHtml(renderErr.stack)}</pre></div>`;
+      }
+    }
+  })();
 }
 
 // ---------- Boot ----------
-loadTargets();
-loadRepHistory();
-loadChecked();
-loadCustomTimers();
+async function boot() {
+  try {
+    console.log("App booting...");
+    // Show a loading state immediately
+    const appContainer = document.getElementById("app");
+    if (appContainer) {
+        appContainer.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;color:#e8a23a;background:#161616;">
+            <div style="text-align:center">
+                <div style="font-size:24px;font-weight:700;margin-bottom:10px;">Night Shift</div>
+                <div style="font-size:12px;opacity:0.6;">Initializing database...</div>
+            </div>
+        </div>`;
+    }
+
+    await migrateToNativeDB();
+    await loadRoutineStore(); // Load this first so storageKeyFor works correctly
+    await loadTargets();
+    await loadSleepLog();
+    await loadRepHistory();
+    await loadChecked();
+    await loadCustomTimers();
+    await loadWeightLog();
+    await loadFoodDB();
+    warmUpSpeech();
+    checkBatteryStatus();
+    render();
+    console.log("App boot complete.");
+  } catch (err) {
+    console.error("Boot error:", err);
+    document.getElementById("app").innerHTML = `<div style="padding:20px;color:#c25a5a;background:#161616;min-height:100vh;"><h3>Startup Error</h3><p>${escapeHtml(err.message)}</p><pre style="font-size:10px;white-space:pre-wrap;">${escapeHtml(err.stack)}</pre><button onclick="location.reload()" style="background:#222;color:#fff;border:1px solid #444;padding:10px;border-radius:5px;">Retry</button></div>`;
+  }
+}
+boot();
 
 const appEl = document.getElementById("app");
 appEl.addEventListener("click", (e) => {
@@ -2221,14 +2611,16 @@ appEl.addEventListener("keydown", (e) => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
+  checkBatteryStatus();
   const workoutActive = timerQueue && !timerFinished && timerRunning;
   if (workoutActive || waterSched.running || rtSched.running) { requestWakeLock(); ensureAudioCtx(); }
   if (workoutActive) tickTimer();            // catch up instantly instead of waiting for the next interval
   if (waterSched.running) schedTick(waterSched); // announce anything missed while the screen was off
   if (rtSched.running) schedTick(rtSched);
 });
-render();
+// Initial render is now handled by boot()
 </script>
+<script src="native-bridge.js"></script>
 </body>
 </html>
 
