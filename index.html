@@ -972,7 +972,7 @@ async function switchProfile(name) {
   const store = await loadRoutineStore();
   if (store.profiles[name]) {
     store.activeProfile = name;
-    saveRoutineStore(store);
+    await saveRoutineStore(store);
     expandedBlock = null;
     render();
   }
@@ -982,7 +982,7 @@ async function createBlankProfile(name) {
   const blankDays = {}; DAYS.forEach((d) => (blankDays[d] = []));
   store.profiles[name] = { days: blankDays };
   store.activeProfile = name;
-  saveRoutineStore(store);
+  await saveRoutineStore(store);
   expandedBlock = null; editMode = true;
   render();
 }
@@ -991,7 +991,7 @@ async function saveAsNewProfile(name) {
   const current = store.profiles[store.activeProfile] || { days: {} };
   store.profiles[name] = deepClone(current);
   store.activeProfile = name;
-  saveRoutineStore(store);
+  await saveRoutineStore(store);
   render();
 }
 async function restoreOriginal() {
@@ -999,7 +999,7 @@ async function restoreOriginal() {
   store.profiles["Ken's Original"] = { days: deepClone(BUILTIN_TEMPLATE.days) };
   store.activeProfile = "Ken's Original";
   store.builtinVersion = BUILTIN_VERSION;
-  saveRoutineStore(store);
+  await saveRoutineStore(store);
   render();
 }
 async function deleteActiveProfile() {
@@ -1013,7 +1013,7 @@ async function deleteActiveProfile() {
   } else {
     store.activeProfile = remaining[0];
   }
-  saveRoutineStore(store);
+  await saveRoutineStore(store);
   render();
 }
 async function importAiRoutine() {
@@ -1026,7 +1026,7 @@ async function importAiRoutine() {
     const cleanDays = {}; DAYS.forEach((d) => { cleanDays[d] = Array.isArray(parsed.days[d]) ? parsed.days[d] : []; });
     store.profiles[name.trim()] = { days: cleanDays };
     store.activeProfile = name.trim();
-    saveRoutineStore(store);
+    await saveRoutineStore(store);
     aiPasteText = ""; aiPanelOpen = false; manageSheetOpen = false; expandedBlock = null;
     render();
   });
@@ -1517,13 +1517,13 @@ function tapRep() {
   if (b && b.firstChild) b.firstChild.textContent = repTapCount;
 }
 
-function saveCustomFromForm() {
+async function saveCustomFromForm() {
   const name = document.getElementById("cf_name").value.trim() || "Custom exercise";
   const work = parseInt(document.getElementById("cf_work").value, 10) || 30;
   const rest = parseInt(document.getElementById("cf_rest").value, 10) || 15;
   const sets = parseInt(document.getElementById("cf_sets").value, 10) || 1;
   customTimers.push({ name, work, rest, sets });
-  saveCustomTimers();
+  await saveCustomTimers();
   showCustomForm = false;
   customFormDraft = { name: "", work: "30", rest: "15", sets: "3" };
   render();
@@ -2073,7 +2073,7 @@ function targetsModalHtml() {
     <button class="formSaveBtn" data-action="targets-save">Save</button>
   </div></div>`;
 }
-function saveTargetsFromForm() {
+async function saveTargetsFromForm() {
   const k = parseFloat(document.getElementById("tg_kcal")?.value);
   const p = parseFloat(document.getElementById("tg_protein")?.value);
   const c = parseInt(document.getElementById("tg_cutoff")?.value, 10);
@@ -2082,7 +2082,7 @@ function saveTargetsFromForm() {
     protein: isNaN(p) || p <= 0 ? null : Math.round(p),
     cutoff: [0, 4, 12].includes(c) ? c : 0,
   };
-  saveTargets();
+  await saveTargets();
   closeModal();
 }
 

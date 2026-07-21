@@ -15,27 +15,70 @@
   }
   if (!isNativePlatform()) return;
 
+  // The page's viewport meta tag includes viewport-fit=cover, so the
+  // WebView renders truly edge-to-edge and expects CSS to consume
+  // env(safe-area-inset-*) itself — native View padding has no effect on
+  // the WebView's internal layout once that's set. The app's own CSS
+  // predates being wrapped in a native shell and never accounted for this,
+  // so the fixed bottom nav bar ends up under the system navigation bar.
+  // Inject a small stylesheet (not editing the app's own CSS) so it does.
+  var safeAreaStyle = document.createElement("style");
+  safeAreaStyle.textContent =
+    ".bottomNav { padding-bottom: env(safe-area-inset-bottom, 0px); }" +
+    ".page { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }";
+  document.head.appendChild(safeAreaStyle);
+
   var Plugins = window.Capacitor.Plugins || {};
   var Preferences = Plugins.Preferences;
   var LocalNotifications = Plugins.LocalNotifications;
   var ForegroundTimer = Plugins.ForegroundTimer;
+  var Database = Plugins.Database;
 
   // ---------------------------------------------------------------------
-  // Durable localStorage backup (Preferences survives WebView storage
-  // clears that would otherwise wipe localStorage outright).
+  // Durable backup of both storage backends the app uses (Preferences
+  // survives WebView storage clears that would otherwise wipe localStorage
+  // outright). The app's real data (routines, food/weight/rep logs) now
+  // lives in the native SQLite-backed Database plugin, not localStorage --
+  // so the snapshot has to cover both, keyed separately ("ls"/"db") so
+  // native-restore.js knows which store to replay each key back into.
   // ---------------------------------------------------------------------
   var SNAPSHOT_KEY = "__ns_backup_snapshot";
   if (Preferences) {
     var snapshotHandle = null;
     function snapshotNow() {
+      var lsData = {};
       try {
-        var data = {};
         for (var i = 0; i < localStorage.length; i++) {
           var k = localStorage.key(i);
-          data[k] = localStorage.getItem(k);
+          lsData[k] = localStorage.getItem(k);
         }
-        Preferences.set({ key: SNAPSHOT_KEY, value: JSON.stringify(data) });
       } catch (e) {}
+
+      var dbDataPromise = Database
+        ? Database.getAllKeys()
+            .then(function (res) {
+              var keys = (res && res.keys) || [];
+              return Promise.all(
+                keys.map(function (k) {
+                  return Database.get({ key: k })
+                    .then(function (r) { return [k, r && r.value]; })
+                    .catch(function () { return [k, null]; });
+                })
+              );
+            })
+            .then(function (pairs) {
+              var dbData = {};
+              pairs.forEach(function (p) { if (p[1] != null) dbData[p[0]] = p[1]; });
+              return dbData;
+            })
+            .catch(function () { return {}; })
+        : Promise.resolve({});
+
+      dbDataPromise.then(function (dbData) {
+        try {
+          Preferences.set({ key: SNAPSHOT_KEY, value: JSON.stringify({ ls: lsData, db: dbData }) });
+        } catch (e) {}
+      });
     }
     function scheduleSnapshot() {
       clearTimeout(snapshotHandle);
@@ -50,6 +93,17 @@
         return result;
       };
     });
+    if (Database) {
+      ["set", "remove"].forEach(function (method) {
+        var original = Database[method];
+        if (typeof original !== "function") return;
+        Database[method] = function () {
+          var result = original.apply(Database, arguments);
+          scheduleSnapshot();
+          return result;
+        };
+      });
+    }
     // Baseline snapshot on boot, in case nothing gets written this session.
     scheduleSnapshot();
   }
