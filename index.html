@@ -638,9 +638,10 @@ Here's my routine, in my own words:
 [DESCRIBE YOUR DAYS HERE -- wake/sleep times, meals, workouts, study, whatever you do]`;
 
 function todayName() { return DAYS[(new Date().getDay() + 6) % 7]; }
+function dayNameFor(d) { return DAYS[(d.getDay() + 6) % 7]; }
 
-function storageKeyFor(day) {
-  const now = new Date();
+function storageKeyFor(day, atDate) {
+  const now = atDate || new Date();
   const dayOfWeek = (now.getDay() + 6) % 7;
   const monday = new Date(now);
   monday.setDate(now.getDate() - dayOfWeek);
@@ -745,6 +746,17 @@ function cycleSoundMode() {
 }
 function soundModeLabel() { return soundMode === "voice" ? "🔊 Voice" : soundMode === "beep" ? "🔔 Beeps" : "🔇 Muted"; }
 function vibrate(pattern) { if (navigator.vibrate) { try { navigator.vibrate(pattern); } catch (e) {} } }
+
+// Ask the home-screen widget to redraw now instead of waiting for Android's
+// own ~30-minute minimum update interval. No-ops off native / before the
+// widget plugin exists, same pattern as the rest of the native integration.
+function refreshWidget() {
+  try {
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Widget) {
+      window.Capacitor.Plugins.Widget.refresh();
+    }
+  } catch (e) {}
+}
 
 // Keep the screen awake mid-workout so the timer and cues never die.
 let wakeLock = null;
@@ -958,6 +970,7 @@ async function loadRoutineStore() {
 async function saveRoutineStore(store) {
   routineStoreCache = store;
   try { await NativeDB.set("routineProfiles", JSON.stringify(store)); } catch (e) {}
+  refreshWidget();
 }
 async function getActiveProfile() {
   const store = await loadRoutineStore();
@@ -1043,6 +1056,7 @@ async function loadChecked() {
 async function persist() {
   const key = storageKeyFor(selectedDay);
   try { await NativeDB.set(key, JSON.stringify(checked)); } catch (e) {}
+  refreshWidget();
 }
 async function toggle(idx) { checked[idx] = !checked[idx]; await persist(); render(); }
 async function resetDay() { checked = {}; await persist(); render(); }
@@ -2112,6 +2126,152 @@ function exerciseTrendHtml() {
   </div>`;
 }
 
+// ---------- Streaks & weekly summary ----------
+// Consecutive-day streaks for routine-item completion (water/workout) and
+// macro-target adherence. Today never *breaks* a streak while it's still
+// in progress -- it only extends one once actually completed -- so opening
+// the app mid-shift doesn't show a streak as broken before the day is over.
+const STREAK_MAX_DAYS = 60;
+async function computeStreaks() {
+  const store = await loadRoutineStore();
+  const profile = (store.profiles && store.profiles[store.activeProfile]) || { days: {} };
+
+  const trackers = {
+    water: { streak: 0, broken: false },
+    workout: { streak: 0, broken: false },
+    kcal: { streak: 0, broken: false, active: !!macroTargets.kcal },
+    protein: { streak: 0, broken: false, active: !!macroTargets.protein },
+  };
+  const allDone = () =>
+    trackers.water.broken && trackers.workout.broken &&
+    (!trackers.kcal.active || trackers.kcal.broken) &&
+    (!trackers.protein.active || trackers.protein.broken);
+
+  for (let i = 0; i < STREAK_MAX_DAYS && !allDone(); i++) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const dayName = dayNameFor(d);
+    const schedule = (profile.days && profile.days[dayName]) || [];
+
+    let checkedForDay = {};
+    try {
+      const raw = await NativeDB.get(storageKeyFor(dayName, d));
+      checkedForDay = raw ? JSON.parse(raw) : {};
+    } catch (e) {}
+
+    const applyRoutineTracker = (tracker, type) => {
+      if (tracker.broken) return;
+      const idxs = schedule.map((it, idx) => (it.type === type ? idx : -1)).filter((x) => x >= 0);
+      if (!idxs.length) return; // not applicable that day (e.g. rest day) -- skip, doesn't break or extend
+      const done = idxs.every((idx) => checkedForDay[idx]);
+      if (done) tracker.streak++;
+      else if (i > 0) tracker.broken = true;
+    };
+    applyRoutineTracker(trackers.water, "water");
+    applyRoutineTracker(trackers.workout, "workout");
+
+    if (trackers.kcal.active || trackers.protein.active) {
+      const dk = dateKey(new Date(d.getTime() - (macroTargets.cutoff || 0) * 3600000));
+      let log = [];
+      try {
+        const raw = await NativeDB.get("foodLog:" + dk);
+        log = raw ? JSON.parse(raw) : [];
+      } catch (e) {}
+      const hasLog = Array.isArray(log) && log.length > 0;
+      const t = computeTotals(hasLog ? log : []);
+
+      if (trackers.kcal.active && !trackers.kcal.broken) {
+        if (hasLog && t.kcal <= macroTargets.kcal) trackers.kcal.streak++;
+        else if (i > 0) trackers.kcal.broken = true;
+      }
+      if (trackers.protein.active && !trackers.protein.broken) {
+        if (hasLog && t.protein >= macroTargets.protein) trackers.protein.streak++;
+        else if (i > 0) trackers.protein.broken = true;
+      }
+    }
+  }
+
+  return {
+    water: trackers.water.streak,
+    workout: trackers.workout.streak,
+    kcal: trackers.kcal.active ? trackers.kcal.streak : null,
+    protein: trackers.protein.active ? trackers.protein.streak : null,
+  };
+}
+
+function streakTile(emoji, value, label) {
+  return `<div style="flex:1;min-width:64px;text-align:center">
+    <div style="font-size:19px">${emoji}</div>
+    <div class="statBig" style="font-size:16px">${value}</div>
+    <div class="statSub" style="margin-top:0">${label}</div>
+  </div>`;
+}
+
+async function weeklySummaryHtml() {
+  const streaks = await computeStreaks();
+  const store = await loadRoutineStore();
+  const profile = (store.profiles && store.profiles[store.activeProfile]) || { days: {} };
+
+  let workoutDays = 0, waterDaysHit = 0, waterDaysApplicable = 0, sleepSum = 0, sleepN = 0;
+  const kcalVals = [], proteinVals = [];
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const dayName = dayNameFor(d);
+    const schedule = (profile.days && profile.days[dayName]) || [];
+
+    let checkedForDay = {};
+    try {
+      const raw = await NativeDB.get(storageKeyFor(dayName, d));
+      checkedForDay = raw ? JSON.parse(raw) : {};
+    } catch (e) {}
+
+    const workoutIdxs = schedule.map((it, idx) => (it.type === "workout" ? idx : -1)).filter((x) => x >= 0);
+    if (workoutIdxs.length && workoutIdxs.every((idx) => checkedForDay[idx])) workoutDays++;
+
+    const waterIdxs = schedule.map((it, idx) => (it.type === "water" ? idx : -1)).filter((x) => x >= 0);
+    if (waterIdxs.length) {
+      waterDaysApplicable++;
+      if (waterIdxs.every((idx) => checkedForDay[idx])) waterDaysHit++;
+    }
+
+    const sKey = nutritionDayKey(i);
+    if (sleepLog[sKey] != null) { sleepSum += sleepLog[sKey]; sleepN++; }
+
+    let log = [];
+    try {
+      const raw = await NativeDB.get("foodLog:" + nutritionDayKey(i));
+      log = raw ? JSON.parse(raw) : [];
+    } catch (e) {}
+    if (Array.isArray(log) && log.length) {
+      const t = computeTotals(log);
+      kcalVals.push(t.kcal); proteinVals.push(t.protein);
+    }
+  }
+
+  const avgKcal = kcalVals.length ? Math.round(kcalVals.reduce((a, b) => a + b, 0) / kcalVals.length) : null;
+  const avgProtein = proteinVals.length ? Math.round(proteinVals.reduce((a, b) => a + b, 0) / proteinVals.length) : null;
+  const avgSleep = sleepN ? sleepSum / sleepN : null;
+  const wStats = await weightStats();
+
+  return `<div class="sectionLabel">This week</div><div class="statCard">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      ${streakTile("💧", streaks.water, "water")}
+      ${streakTile("💪", streaks.workout, "workout")}
+      ${streaks.kcal != null ? streakTile("🎯", streaks.kcal, "kcal") : ""}
+      ${streaks.protein != null ? streakTile("🥩", streaks.protein, "protein") : ""}
+    </div>
+    <div class="histRow"><span class="d">Training days</span><span>${workoutDays} / 7</span></div>
+    <div class="histRow"><span class="d">Water goal hit</span><span>${waterDaysApplicable ? Math.round((waterDaysHit / waterDaysApplicable) * 100) : 0}%</span></div>
+    ${avgKcal != null ? `<div class="histRow"><span class="d">Avg kcal/day</span><span>${avgKcal}${macroTargets.kcal ? ` / ${macroTargets.kcal}` : ""}</span></div>` : ""}
+    ${avgProtein != null ? `<div class="histRow"><span class="d">Avg protein/day</span><span>${avgProtein}g${macroTargets.protein ? ` / ${macroTargets.protein}g` : ""}</span></div>` : ""}
+    <div class="histRow"><span class="d">Avg sleep quality</span><span>${avgSleep != null ? avgSleep.toFixed(1) + " / 5" : "not logged"}</span></div>
+    ${wStats && wStats.rate != null ? `<div class="histRow"><span class="d">Weight trend</span><span>${wStats.rate > 0 ? "+" : ""}${wStats.rate.toFixed(2)} kg/wk</span></div>` : ""}
+    <div class="statSub" style="margin-top:8px">Streaks count consecutive completed days -- rest days and days without water items don't break their streak, they're just skipped.</div>
+  </div>`;
+}
+
 async function macrosHTML() {
   const dk = foodDateKey();
   const log = await loadFoodLog(dk);
@@ -2182,6 +2342,7 @@ async function macrosHTML() {
     <button class="addFoodBtn" data-action="add-food">+ Add food</button>
     ${log.length ? log.slice().reverse().map((e) => `<div class="foodItem"><div><div class="foodItemName">${escapeHtml(e.name)}</div><div class="foodItemMacros">${e.grams}g · ${e.kcal} kcal · P${e.protein} C${e.carbs} F${e.fat}</div></div><button class="foodDelBtn" data-action="del-log" data-id="${escapeHtml(e.id)}">×</button></div>`).join("") : `<div class="emptyNote">Nothing logged yet today.</div>`}
     ${await weightCardHtml()}
+    ${await weeklySummaryHtml()}
     ${sleepTrendHtml()}
     ${exerciseTrendHtml()}
     ${await historyHtml()}
